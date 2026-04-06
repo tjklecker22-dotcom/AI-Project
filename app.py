@@ -3,6 +3,21 @@ Equity Research Dashboard — Koyfin/Bloomberg Terminal Style
 Single-file Streamlit application with dark-theme UI, auto-populated competitors,
 rich management bios, filtered insider transactions, multi-source Porter's 5 Forces,
 and industry-specific macro indicators.
+
+Implements all 13 dashboard changes:
+1. API Key Input: Hide After Entry
+2. Screening Badges → Quantitative Scorecard
+3. Business Overview: Full Description + Recent Developments
+4. Clickable Numbers → Historical Charts
+5. Recent News Link Color Fix
+6. Remove Valuation Tab
+7. Competition: Industry-Specific Peer Discovery
+8. Competition Tab: Static Cards → Clickable Dashboard Switch
+9. Management Tab: Board Coverage + Accurate Officer Tenure
+10. Fix Tab Text Color
+11. Macro Tab: Full Overhaul
+12. Remove Sources Tab
+13. Y/Y Changes with Green/Red Coding
 """
 
 import streamlit as st
@@ -12,7 +27,9 @@ import numpy as np
 import requests
 import time
 import re
+import json
 import xml.etree.ElementTree as ET
+import plotly.graph_objects as go
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
@@ -23,7 +40,7 @@ from urllib.parse import quote_plus
 st.set_page_config(layout="wide", page_icon="📊", page_title="Equity Research Dashboard")
 
 # ═══════════════════════════════════════════════════════════════════════
-# CSS — Koyfin/Bloomberg Terminal Dark Theme
+# CSS — Koyfin/Bloomberg Terminal Dark Theme (CHANGES 5, 10)
 # ═══════════════════════════════════════════════════════════════════════
 
 DARK_CSS = """
@@ -80,7 +97,7 @@ h1, h2, h3, .stMarkdown h1, .stMarkdown h2, .stMarkdown h3 {
     font-weight: 600 !important;
 }
 
-/* Tab styling */
+/* CHANGE 10 — Tab styling fix */
 .stTabs [data-baseweb="tab-list"] {
     background-color: var(--bg-surface) !important;
     border-bottom: 1px solid var(--border) !important;
@@ -88,7 +105,7 @@ h1, h2, h3, .stMarkdown h1, .stMarkdown h2, .stMarkdown h3 {
     padding: 0 !important;
 }
 .stTabs [data-baseweb="tab"] {
-    color: var(--text-secondary) !important;
+    color: #8b949e !important;
     font-family: 'Inter', sans-serif !important;
     font-size: 13px !important;
     font-weight: 500 !important;
@@ -97,9 +114,12 @@ h1, h2, h3, .stMarkdown h1, .stMarkdown h2, .stMarkdown h3 {
     background-color: transparent !important;
 }
 .stTabs [aria-selected="true"] {
-    color: var(--accent) !important;
+    color: #ffffff !important;
     border-bottom: 2px solid var(--accent) !important;
     background-color: transparent !important;
+}
+.stTabs [data-baseweb="tab"]:hover {
+    color: #e6edf3 !important;
 }
 
 /* Metrics / KPI cards */
@@ -171,6 +191,10 @@ h1, h2, h3, .stMarkdown h1, .stMarkdown h2, .stMarkdown h3 {
     font-size: 12px !important;
 }
 
+/* CHANGE 5 — News link color fix */
+.stMarkdown a, .stCaption a { color: #00b4d8 !important; text-decoration: underline !important; }
+.stMarkdown a:hover, .stCaption a:hover { color: #66d9f0 !important; }
+
 /* Dividers */
 hr {
     border-color: var(--border) !important;
@@ -232,6 +256,7 @@ input[type="number"] {
 .badge-red { background: var(--red-dim); color: var(--red); }
 .badge-accent { background: var(--accent-dim); color: var(--accent); }
 .badge-muted { background: var(--bg-card); color: var(--text-secondary); }
+.badge-yellow { background: rgba(240,173,78,0.15); color: var(--yellow); }
 
 /* Source chip */
 .source-chip {
@@ -274,6 +299,82 @@ input[type="number"] {
 .block-container {
     padding-top: 1.5rem !important;
     padding-bottom: 1rem !important;
+}
+
+/* CHANGE 13 — Y/Y delta styling */
+.yoy-delta {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+/* Scorecard grid */
+.scorecard-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 8px 0;
+}
+.scorecard-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+}
+.scorecard-label {
+    color: var(--text-secondary);
+    font-family: 'Inter', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 4px;
+}
+.scorecard-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+.scorecard-bench {
+    color: var(--text-muted);
+    font-family: 'Inter', sans-serif;
+    font-size: 10px;
+}
+
+/* Peer card styling */
+.peer-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    cursor: pointer;
+    transition: border-color 0.2s;
+}
+.peer-card:hover {
+    border-color: var(--accent);
+}
+
+/* Breadcrumb */
+.breadcrumb-bar {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-accent);
+    border-radius: 8px;
+    padding: 10px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+.breadcrumb-bar .active-ticker {
+    color: var(--accent);
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
 }
 </style>
 """
@@ -388,7 +489,34 @@ DEFAULT_FRED_SERIES = [
     ("DGORDER", "Durable Goods Orders"),
 ]
 
-# Sector-based peer fallbacks
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 7 — INDUSTRY_PEER_FALLBACKS keyed by industryKey
+# ═══════════════════════════════════════════════════════════════════════
+
+INDUSTRY_PEER_FALLBACKS = {
+    "restaurants": ["MCD", "SBUX", "CMG", "YUM", "DPZ", "QSR", "DINE", "DRI", "WING", "CAVA"],
+    "specialty-chemicals": ["APD", "ECL", "SHW", "PPG", "LYB", "CE", "HUN", "EMN", "FUL", "RPM"],
+    "software-application": ["CRM", "ADBE", "NOW", "WDAY", "TEAM", "HUBS", "ZM", "DDOG", "ZS", "PANW"],
+    "semiconductors": ["NVDA", "AMD", "INTC", "AVGO", "QCOM", "TXN", "MU", "MRVL", "LRCX", "KLAC"],
+    "oil-gas-e-p": ["XOM", "CVX", "COP", "EOG", "PXD", "DVN", "FANG", "OXY", "MPC", "HES"],
+    "drug-manufacturers-general": ["JNJ", "PFE", "MRK", "ABBV", "LLY", "BMY", "NVO", "AZN", "GSK", "SNY"],
+    "banks-diversified": ["JPM", "BAC", "WFC", "C", "USB", "PNC", "TFC", "FITB", "MTB", "CFG"],
+    "auto-manufacturers": ["TSLA", "F", "GM", "TM", "HMC", "STLA", "RIVN", "LCID", "NIO", "XPEV"],
+    "consumer-electronics": ["AAPL", "SONY", "SSNLF", "LOGI", "HPQ", "DELL", "ROKU", "SONO", "KOSS", "HEAR"],
+    "aerospace-defense": ["LMT", "RTX", "BA", "NOC", "GD", "LHX", "TDG", "HWM", "HII", "BWXT"],
+    "grocery-stores": ["KR", "ACI", "SFM", "GO", "COST", "WMT", "TGT", "BJ", "NGVC", "IMKTA"],
+    "specialty-retail": ["HD", "LOW", "TJX", "ROST", "BBY", "ULTA", "FIVE", "WSM", "RH", "DKS"],
+    "internet-retail": ["AMZN", "BABA", "JD", "PDD", "MELI", "SE", "SHOP", "ETSY", "W", "CHWY"],
+    "asset-management": ["BLK", "BX", "KKR", "APO", "ARES", "BAM", "OWL", "CG", "TROW", "IVZ"],
+    "insurance-diversified": ["BRK-B", "AIG", "MET", "PRU", "ALL", "TRV", "HIG", "AFL", "CB", "PGR"],
+    "telecom-services": ["T", "VZ", "TMUS", "CMCSA", "CHTR", "LUMN", "FTR", "USM", "SHEN", "GNCMA"],
+    "utilities-regulated-electric": ["NEE", "DUK", "SO", "D", "AEP", "SRE", "EXC", "XEL", "ED", "WEC"],
+    "biotechnology": ["AMGN", "GILD", "VRTX", "REGN", "BIIB", "MRNA", "SGEN", "ALNY", "BMRN", "INCY"],
+    "medical-devices": ["MDT", "ABT", "SYK", "BSX", "ISRG", "EW", "ZBH", "BAX", "BDX", "HOLX"],
+    "real-estate-services": ["CBRE", "JLL", "CSGP", "RDFN", "Z", "EXPI", "COMP", "OPEN", "RMR", "MMI"],
+}
+
+# Sector-based peer fallbacks (kept as ultimate fallback)
 SECTOR_PEER_FALLBACKS = {
     "Basic Materials": ["DOW", "LYB", "CE", "HUN", "EMN", "APD", "ECL", "SHW", "PPG", "ALB"],
     "Technology": ["AAPL", "MSFT", "GOOGL", "META", "NVDA", "CRM", "ADBE", "ORCL", "INTC", "AMD"],
@@ -403,83 +531,160 @@ SECTOR_PEER_FALLBACKS = {
     "Utilities": ["NEE", "DUK", "SO", "D", "AEP", "SRE", "EXC", "XEL", "ED", "WEC"],
 }
 
-# Secular themes by sector
-SECULAR_THEMES = {
-    "Technology": [
-        {"title": "AI & Machine Learning Transformation",
-         "narrative": "AI and ML are reshaping enterprise software, cloud infrastructure, and consumer products across the technology sector."},
-        {"title": "Cloud Computing Expansion",
-         "narrative": "Ongoing migration from on-premise to cloud infrastructure continues to drive secular growth for SaaS and IaaS providers."},
-        {"title": "Cybersecurity Imperative",
-         "narrative": "Rising cyber threats and regulatory requirements are expanding the cybersecurity market at above-GDP growth rates."},
-    ],
-    "Financial Services": [
-        {"title": "Digital Banking & Fintech",
-         "narrative": "Digital-first platforms and embedded finance are capturing wallet share from traditional institutions."},
-        {"title": "Interest Rate Regime",
-         "narrative": "The post-zero-rate environment is reshaping net-interest margins, credit costs, and asset allocation strategies."},
-        {"title": "Regulatory Evolution",
-         "narrative": "Basel III endgame, climate-risk disclosures, and AI governance are redefining capital and compliance frameworks."},
-    ],
-    "Healthcare": [
-        {"title": "Aging Global Demographics",
-         "narrative": "An increasingly aged population drives sustained demand for diagnostics, therapeutics, and care services."},
-        {"title": "Biotech & Gene Therapy Innovation",
-         "narrative": "Breakthroughs in mRNA, CRISPR, and cell therapies are creating entirely new treatment paradigms."},
-        {"title": "Healthcare Digitization",
-         "narrative": "Telehealth, EHR modernization, and AI diagnostics are transforming care delivery and operational efficiency."},
-    ],
-    "Basic Materials": [
-        {"title": "Energy Transition & Critical Minerals",
-         "narrative": "EVs, battery storage, and renewables are driving unprecedented demand for lithium, copper, and rare earths."},
-        {"title": "Supply Chain Reshoring",
-         "narrative": "Geopolitical tensions are accelerating reshoring and friend-shoring, altering trade flows for raw materials."},
-        {"title": "Infrastructure Investment Cycle",
-         "narrative": "Global infrastructure programs are boosting demand for steel, cement, and construction materials."},
-    ],
-    "Energy": [
-        {"title": "Energy Transition & Decarbonization",
-         "narrative": "The shift toward renewables and carbon reduction is reshaping capital allocation across the energy sector."},
-        {"title": "Supply Discipline & OPEC+ Dynamics",
-         "narrative": "Producer discipline and geopolitical supply constraints continue to influence commodity pricing."},
-        {"title": "Natural Gas as Transition Fuel",
-         "narrative": "Growing LNG demand positions natural gas as a bridge fuel in the global energy transition."},
-    ],
-    "Consumer Cyclical": [
-        {"title": "E-Commerce Penetration",
-         "narrative": "Online retail continues gaining share, forcing omnichannel transformation across consumer sectors."},
-        {"title": "Consumer Credit & Spending Patterns",
-         "narrative": "Shifting consumer credit conditions and preferences shape demand across discretionary categories."},
-        {"title": "Supply Chain Modernization",
-         "narrative": "Investments in logistics, automation, and nearshoring are reshaping retail and consumer supply chains."},
-    ],
-    "Consumer Defensive": [
-        {"title": "Private Label Growth",
-         "narrative": "Store brands and private labels continue gaining share as consumers seek value in staple categories."},
-        {"title": "Health & Wellness Trends",
-         "narrative": "Growing consumer focus on health and wellness drives premiumization in food, beverage, and personal care."},
-        {"title": "Inflation & Input Cost Dynamics",
-         "narrative": "Commodity inflation and supply chain costs drive pricing strategies across consumer staples."},
-    ],
-    "Industrials": [
-        {"title": "Infrastructure Spending Cycle",
-         "narrative": "Government infrastructure programs globally are driving demand for industrial equipment and services."},
-        {"title": "Automation & Robotics",
-         "narrative": "Labor shortages and productivity goals accelerate adoption of industrial automation and robotics."},
-        {"title": "Reshoring & Supply Chain Resilience",
-         "narrative": "Geopolitical shifts drive manufacturing reshoring and supply chain diversification."},
-    ],
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 11A — SECULAR_QUANTITATIVE dict keyed by industryKey
+# ═══════════════════════════════════════════════════════════════════════
+
+SECULAR_QUANTITATIVE = {
+    "software-application": {
+        "market_size": "$700B+ global enterprise software market (2025)",
+        "cagr": "11–13% CAGR through 2030",
+        "drivers": "AI integration, cloud migration, digital transformation spend",
+        "commodity_tickers": [],
+        "narrative": "Global enterprise software spending is projected to grow at 11–13% CAGR through 2030, driven by AI integration and cloud migration. SaaS penetration continues to expand as organizations prioritize digital transformation. Key risk: macro-driven IT budget compression in recessionary scenarios.",
+    },
+    "semiconductors": {
+        "market_size": "$620B global semiconductor market (2025)",
+        "cagr": "10–14% CAGR through 2030",
+        "drivers": "AI/ML compute demand, data center expansion, EV proliferation",
+        "commodity_tickers": ["SI=F"],
+        "narrative": "The semiconductor market is projected to reach $1T+ by 2030, fueled by AI training/inference demand, data center buildout, and automotive electrification. Cyclical risk remains, but structural demand from AI compute is creating a secular tailwind.",
+    },
+    "restaurants": {
+        "market_size": "$1.1T US foodservice market (2025)",
+        "cagr": "4–6% CAGR through 2030",
+        "drivers": "Digital ordering, delivery, menu innovation, unit expansion",
+        "commodity_tickers": ["KC=F", "ZW=F", "ZC=F"],
+        "narrative": "US foodservice is growing at 4–6% CAGR with digital ordering now representing 30%+ of sales for major chains. Input costs tracked by coffee (KC=F), wheat (ZW=F), and corn (ZC=F) futures remain key margin variables. Labor cost inflation is structurally higher post-COVID.",
+    },
+    "specialty-chemicals": {
+        "market_size": "$620B global specialty chemicals market (2025)",
+        "cagr": "4–6% CAGR through 2029",
+        "drivers": "EV battery materials, water treatment, sustainable solutions",
+        "commodity_tickers": ["CL=F", "NG=F", "HG=F"],
+        "narrative": "Specialty chemicals are benefiting from EV battery material demand and sustainability regulation. Feedstock costs tracked by crude oil (CL=F), natural gas (NG=F), and copper (HG=F) are critical margin inputs. Reshoring trends favor domestic producers.",
+    },
+    "oil-gas-e-p": {
+        "market_size": "$3.3T global oil & gas market (2025)",
+        "cagr": "2–4% CAGR through 2030",
+        "drivers": "Energy security, LNG demand, OPEC+ discipline",
+        "commodity_tickers": ["CL=F", "NG=F"],
+        "narrative": "Global oil demand is projected at 102–104M bpd through 2030 despite energy transition. Crude oil (CL=F) and natural gas (NG=F) prices are primary revenue drivers. Capital discipline and shareholder returns have improved sector economics. LNG demand from Asia provides structural support for gas producers.",
+    },
+    "drug-manufacturers-general": {
+        "market_size": "$1.6T global pharmaceutical market (2025)",
+        "cagr": "5–8% CAGR through 2030",
+        "drivers": "GLP-1 obesity drugs, oncology pipelines, biosimilar adoption",
+        "commodity_tickers": [],
+        "narrative": "The pharmaceutical market is experiencing a growth inflection led by GLP-1 receptor agonists for obesity and diabetes, projected to exceed $100B in sales by 2030. Patent cliffs remain a headwind for legacy portfolios, but M&A activity is accelerating to backfill pipeline gaps.",
+    },
+    "banks-diversified": {
+        "market_size": "$7T+ global banking revenue pool (2025)",
+        "cagr": "3–5% CAGR through 2030",
+        "drivers": "Net interest margins, digital banking, wealth management",
+        "commodity_tickers": [],
+        "narrative": "Diversified banks benefit from a normalized rate environment supporting NIMs. Digital transformation is reducing cost-to-income ratios. Key risks include commercial real estate exposure, credit normalization, and Basel III endgame capital requirements.",
+    },
+    "auto-manufacturers": {
+        "market_size": "$3T global auto market (2025)",
+        "cagr": "3–5% CAGR through 2030",
+        "drivers": "EV transition, autonomous driving, Chinese competition",
+        "commodity_tickers": ["HG=F", "SI=F"],
+        "narrative": "Global EV penetration is projected to reach 40–50% of new vehicle sales by 2030. Copper (HG=F) and silver (SI=F) are critical EV input materials. Legacy automakers face margin pressure during the transition, while Chinese manufacturers are gaining global market share.",
+    },
+    "consumer-electronics": {
+        "market_size": "$1T global consumer electronics market (2025)",
+        "cagr": "5–7% CAGR through 2030",
+        "drivers": "AI-enabled devices, spatial computing, wearables growth",
+        "commodity_tickers": ["SI=F", "HG=F"],
+        "narrative": "The consumer electronics market is being revitalized by AI-enabled devices, spatial computing, and health-focused wearables. Replacement cycles are shortening as AI capabilities drive upgrades. Component costs tracked by silver (SI=F) and copper (HG=F) impact margins.",
+    },
+    "aerospace-defense": {
+        "market_size": "$900B global aerospace & defense market (2025)",
+        "cagr": "4–6% CAGR through 2030",
+        "drivers": "Geopolitical tensions, defense modernization, commercial aviation recovery",
+        "commodity_tickers": ["GC=F"],
+        "narrative": "Global defense spending is accelerating due to geopolitical tensions, with NATO members increasing budgets toward 2%+ of GDP. Commercial aviation is in a multi-year recovery cycle. Supply chain constraints in titanium and specialized alloys remain bottlenecks. Gold (GC=F) tracks as a geopolitical risk proxy.",
+    },
+    "internet-retail": {
+        "market_size": "$6.5T global e-commerce market (2025)",
+        "cagr": "9–12% CAGR through 2030",
+        "drivers": "Cross-border e-commerce, social commerce, same-day delivery",
+        "commodity_tickers": [],
+        "narrative": "Global e-commerce continues to gain share of total retail, with cross-border and social commerce as growth vectors. Logistics and fulfillment efficiency are key competitive advantages. Advertising revenue is an increasingly important profit contributor for marketplace models.",
+    },
+    "biotechnology": {
+        "market_size": "$500B global biotech market (2025)",
+        "cagr": "7–10% CAGR through 2030",
+        "drivers": "Gene therapy, cell therapy, AI-driven drug discovery",
+        "commodity_tickers": [],
+        "narrative": "Biotech innovation is accelerating with CRISPR-based therapeutics, ADC platforms, and AI-driven drug discovery reducing development timelines. IRA drug pricing provisions create headwinds for large-cap biopharma but increase M&A appetite for innovative biotech assets.",
+    },
+    "medical-devices": {
+        "market_size": "$600B global medical devices market (2025)",
+        "cagr": "5–7% CAGR through 2030",
+        "drivers": "Robotic surgery, AI diagnostics, aging demographics",
+        "commodity_tickers": [],
+        "narrative": "Medical devices are benefiting from robotic surgery adoption, AI-enhanced diagnostics, and aging global demographics. Procedure volumes have recovered above pre-COVID levels. GLP-1 drugs may reduce bariatric surgery volumes but expand diagnostic and monitoring device demand.",
+    },
+    "telecom-services": {
+        "market_size": "$1.8T global telecom services market (2025)",
+        "cagr": "2–4% CAGR through 2030",
+        "drivers": "5G monetization, fiber buildout, convergence",
+        "commodity_tickers": ["HG=F"],
+        "narrative": "Telecom operators are investing in 5G and fiber to support growing data demand. Fixed-wireless access is emerging as a broadband competitor. Copper (HG=F) prices impact network buildout costs. Revenue growth remains modest but free cash flow generation supports dividends.",
+    },
+    "utilities-regulated-electric": {
+        "market_size": "$1.5T global electric utility market (2025)",
+        "cagr": "4–6% CAGR through 2030",
+        "drivers": "Renewable integration, grid modernization, data center load growth",
+        "commodity_tickers": ["NG=F"],
+        "narrative": "Electric utilities are seeing demand growth from data center power consumption and EV charging infrastructure. Renewable energy integration and grid modernization require significant capital investment. Natural gas (NG=F) remains the marginal fuel in many markets.",
+    },
+    "asset-management": {
+        "market_size": "$130T global AUM (2025)",
+        "cagr": "5–7% CAGR through 2030",
+        "drivers": "Alternative investments, private credit, passive flows",
+        "commodity_tickers": ["GC=F"],
+        "narrative": "Global AUM continues to grow driven by alternatives allocation, private credit expansion, and ETF flows. Fee compression in traditional asset management is offset by growth in higher-fee alternative products. Gold (GC=F) demand tracks as an alternative allocation proxy.",
+    },
+    "specialty-retail": {
+        "market_size": "$400B US specialty retail market (2025)",
+        "cagr": "3–5% CAGR through 2030",
+        "drivers": "Omnichannel integration, experiential retail, private label",
+        "commodity_tickers": [],
+        "narrative": "Specialty retailers that have successfully integrated omnichannel strategies are outperforming. Experiential retail and private label expansion are driving traffic and margin improvement. Consumer spending resilience remains a key macro dependency.",
+    },
+    "grocery-stores": {
+        "market_size": "$800B US grocery market (2025)",
+        "cagr": "2–4% CAGR through 2030",
+        "drivers": "Private label growth, e-commerce grocery, food inflation",
+        "commodity_tickers": ["ZW=F", "ZC=F", "KC=F"],
+        "narrative": "Grocery is experiencing private label share gains as consumers seek value. E-commerce grocery penetration continues to grow. Wheat (ZW=F), corn (ZC=F), and coffee (KC=F) futures track key food commodity costs that impact retail pricing and margins.",
+    },
+    "insurance-diversified": {
+        "market_size": "$6T global insurance premiums (2025)",
+        "cagr": "3–5% CAGR through 2030",
+        "drivers": "Hard market pricing, climate risk repricing, InsurTech",
+        "commodity_tickers": [],
+        "narrative": "Insurance markets are in a hard pricing cycle, particularly in property/casualty. Climate-related losses are driving premium repricing and coverage adjustments. Investment income benefits from higher rates, improving combined ratios.",
+    },
+    "real-estate-services": {
+        "market_size": "$400B global real estate services (2025)",
+        "cagr": "4–6% CAGR through 2030",
+        "drivers": "PropTech adoption, data analytics, transaction recovery",
+        "commodity_tickers": [],
+        "narrative": "Real estate services are benefiting from PropTech adoption and data-driven property analytics. Transaction volumes are recovering from the rate shock, though commercial office remains challenged. Residential demand is structurally supported by underbuilding.",
+    },
 }
 
-DEFAULT_THEMES = [
-    {"title": "Digital Transformation",
-     "narrative": "Enterprise adoption of digital tools, automation, and analytics is reshaping competitive dynamics across sectors."},
-    {"title": "ESG & Sustainability",
-     "narrative": "Investor and regulatory focus on environmental, social, and governance factors is influencing capital allocation."},
-    {"title": "Workforce Evolution",
-     "narrative": "Remote work, AI augmentation, and talent scarcity are transforming labor markets and organizational structures."},
-]
-
+DEFAULT_SECULAR = {
+    "market_size": "N/A",
+    "cagr": "N/A",
+    "drivers": "General economic growth",
+    "commodity_tickers": [],
+    "narrative": "No industry-specific secular projection available. Refer to sector-level macro indicators below.",
+}
 
 # ═══════════════════════════════════════════════════════════════════════
 # HELPER FUNCTIONS
@@ -583,6 +788,475 @@ def _strength(label, val, hi, mid):
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# CHANGE 13 — Y/Y Delta Helper
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _get_yoy_delta(ticker, metric_key):
+    """
+    Calculate year-over-year delta for a metric.
+    Returns (delta_value, delta_pct, direction) or (None, None, None).
+    direction: 'positive', 'negative', 'neutral'
+    """
+    try:
+        tk = yf.Ticker(ticker)
+        info = tk.info or {}
+
+        # Market data metrics — use price history
+        if metric_key in ("price", "market_cap", "beta"):
+            hist = tk.history(period="2y")
+            if hist is None or hist.empty or len(hist) < 252:
+                return None, None, None
+            current = float(hist["Close"].iloc[-1])
+            prior_idx = max(0, len(hist) - 253)
+            prior = float(hist["Close"].iloc[prior_idx])
+            if metric_key == "price":
+                if prior == 0:
+                    return current, None, "neutral"
+                delta_pct = ((current - prior) / abs(prior)) * 100
+                return current - prior, delta_pct, "positive" if delta_pct >= 0 else "negative"
+            elif metric_key == "market_cap":
+                mc = info.get("marketCap")
+                shares = info.get("sharesOutstanding")
+                if mc and shares and prior > 0:
+                    prior_mc = prior * shares
+                    delta_pct = ((mc - prior_mc) / abs(prior_mc)) * 100
+                    return mc - prior_mc, delta_pct, "positive" if delta_pct >= 0 else "negative"
+                return None, None, None
+            elif metric_key == "beta":
+                return None, None, "neutral"
+
+        # Financial statement metrics
+        inc = tk.income_stmt
+        bs = tk.balance_sheet
+        cf = tk.cash_flow
+
+        if metric_key == "revenue":
+            if inc is not None and not inc.empty:
+                for label in ("Total Revenue", "TotalRevenue"):
+                    if label in inc.index and len(inc.columns) >= 2:
+                        curr = inc.loc[label].iloc[0]
+                        prev = inc.loc[label].iloc[1]
+                        if pd.notna(curr) and pd.notna(prev) and float(prev) != 0:
+                            delta = float(curr) - float(prev)
+                            delta_pct = (delta / abs(float(prev))) * 100
+                            return delta, delta_pct, "positive" if delta_pct >= 0 else "negative"
+            return None, None, None
+
+        if metric_key in ("gross_margin", "op_margin", "profit_margin"):
+            if inc is not None and not inc.empty and len(inc.columns) >= 2:
+                rev_label = None
+                for rl in ("Total Revenue", "TotalRevenue"):
+                    if rl in inc.index:
+                        rev_label = rl
+                        break
+                if rev_label is None:
+                    return None, None, None
+                metric_map = {
+                    "gross_margin": ("Gross Profit", "GrossProfit"),
+                    "op_margin": ("Operating Income", "OperatingIncome", "EBIT", "Ebit"),
+                    "profit_margin": ("Net Income", "NetIncome"),
+                }
+                labels = metric_map.get(metric_key, [])
+                num_label = None
+                for nl in labels:
+                    if nl in inc.index:
+                        num_label = nl
+                        break
+                if num_label and rev_label:
+                    try:
+                        curr_rev = float(inc.loc[rev_label].iloc[0])
+                        prev_rev = float(inc.loc[rev_label].iloc[1])
+                        curr_num = float(inc.loc[num_label].iloc[0])
+                        prev_num = float(inc.loc[num_label].iloc[1])
+                        if curr_rev != 0 and prev_rev != 0:
+                            curr_margin = (curr_num / curr_rev) * 100
+                            prev_margin = (prev_num / prev_rev) * 100
+                            delta = curr_margin - prev_margin
+                            return delta, delta, "positive" if delta >= 0 else "negative"
+                    except Exception:
+                        pass
+            return None, None, None
+
+        if metric_key == "fcf":
+            if cf is not None and not cf.empty and len(cf.columns) >= 2:
+                for label in ("Free Cash Flow", "FreeCashFlow"):
+                    if label in cf.index:
+                        curr = float(cf.loc[label].iloc[0])
+                        prev = float(cf.loc[label].iloc[1])
+                        if prev != 0:
+                            delta_pct = ((curr - prev) / abs(prev)) * 100
+                            return curr - prev, delta_pct, "positive" if delta_pct >= 0 else "negative"
+                        else:
+                            return curr - prev, None, "positive" if (curr - prev) >= 0 else "negative"
+            return None, None, None
+
+        if metric_key in ("total_debt", "net_debt"):
+            if bs is not None and not bs.empty and len(bs.columns) >= 2:
+                if metric_key == "total_debt":
+                    for label in ("Total Debt", "TotalDebt"):
+                        if label in bs.index:
+                            curr = float(bs.loc[label].iloc[0])
+                            prev = float(bs.loc[label].iloc[1])
+                            if prev != 0:
+                                delta_pct = ((curr - prev) / abs(prev)) * 100
+                                # Inverted: decrease = good
+                                return curr - prev, delta_pct, "positive" if delta_pct <= 0 else "negative"
+                            return curr - prev, None, "positive" if (curr - prev) <= 0 else "negative"
+                elif metric_key == "net_debt":
+                    debt_label = cash_label = None
+                    for dl in ("Total Debt", "TotalDebt"):
+                        if dl in bs.index:
+                            debt_label = dl
+                            break
+                    for cl in ("Cash And Cash Equivalents", "CashAndCashEquivalents"):
+                        if cl in bs.index:
+                            cash_label = cl
+                            break
+                    if debt_label and cash_label:
+                        curr_nd = float(bs.loc[debt_label].iloc[0]) - float(bs.loc[cash_label].iloc[0])
+                        prev_nd = float(bs.loc[debt_label].iloc[1]) - float(bs.loc[cash_label].iloc[1])
+                        if prev_nd != 0:
+                            delta_pct = ((curr_nd - prev_nd) / abs(prev_nd)) * 100
+                            return curr_nd - prev_nd, delta_pct, "positive" if delta_pct <= 0 else "negative"
+                        return curr_nd - prev_nd, None, "positive" if (curr_nd - prev_nd) <= 0 else "negative"
+            return None, None, None
+
+        if metric_key in ("eps_ttm", "eps_fwd"):
+            curr = info.get("trailingEps") if metric_key == "eps_ttm" else info.get("forwardEps")
+            if inc is not None and not inc.empty and len(inc.columns) >= 2:
+                for label in ("Basic EPS", "Diluted EPS", "BasicEPS", "DilutedEPS"):
+                    if label in inc.index:
+                        prev = float(inc.loc[label].iloc[1])
+                        if curr is not None and prev != 0:
+                            delta_pct = ((float(curr) - prev) / abs(prev)) * 100
+                            return float(curr) - prev, delta_pct, "positive" if delta_pct >= 0 else "negative"
+            return None, None, None
+
+        if metric_key in ("roe", "roic"):
+            # These are complex to compute Y/Y — use info-level data only
+            return None, None, None
+
+        if metric_key == "de":
+            # D/E — inverted
+            if bs is not None and not bs.empty and len(bs.columns) >= 2:
+                curr_de = info.get("debtToEquity")
+                if curr_de is not None:
+                    # Can't easily get prior D/E from bs alone without equity
+                    return None, None, None
+            return None, None, None
+
+        if metric_key in ("pe", "fwd_pe", "ev_ebitda", "fcf_yield"):
+            # Valuation multiples are hard to compute Y/Y without full historical data
+            return None, None, None
+
+    except Exception:
+        return None, None, None
+    return None, None, None
+
+
+def _format_yoy_html(delta_val, delta_pct, direction, inverted=False):
+    """Format Y/Y delta as styled HTML."""
+    if delta_val is None and delta_pct is None:
+        return '<span class="yoy-delta" style="color:#8b949e;">Y/Y: N/A</span>'
+
+    if direction == "neutral":
+        return '<span class="yoy-delta" style="color:#8b949e;">—</span>'
+
+    # Determine color
+    if inverted:
+        color = "#00c853" if direction == "positive" else "#ff4444"
+    else:
+        color = "#00c853" if direction == "positive" else "#ff4444"
+
+    arrow = "▲" if (delta_pct is not None and delta_pct >= 0) or (delta_pct is None and delta_val is not None and delta_val >= 0) else "▼"
+
+    if delta_pct is not None:
+        return f'<span class="yoy-delta" style="color:{color};">{arrow} {delta_pct:+.1f}%</span>'
+    elif delta_val is not None:
+        if abs(delta_val) >= 1e9:
+            return f'<span class="yoy-delta" style="color:{color};">{arrow} Δ ${delta_val/1e9:+,.1f}B</span>'
+        elif abs(delta_val) >= 1e6:
+            return f'<span class="yoy-delta" style="color:{color};">{arrow} Δ ${delta_val/1e6:+,.1f}M</span>'
+        else:
+            return f'<span class="yoy-delta" style="color:{color};">{arrow} Δ {delta_val:+,.1f}</span>'
+    return '<span class="yoy-delta" style="color:#8b949e;">Y/Y: N/A</span>'
+
+
+def _delta_for_metric(ticker, metric_key, inverted=False):
+    """Get delta and delta_color for st.metric() calls."""
+    try:
+        delta_val, delta_pct, direction = _get_yoy_delta(ticker, metric_key)
+        if delta_pct is not None:
+            delta_str = f"{delta_pct:+.1f}% Y/Y"
+            if inverted:
+                return delta_str, "inverse"
+            return delta_str, "normal"
+        elif delta_val is not None:
+            if abs(delta_val) >= 1e9:
+                delta_str = f"Δ ${delta_val/1e9:+,.1f}B Y/Y"
+            elif abs(delta_val) >= 1e6:
+                delta_str = f"Δ ${delta_val/1e6:+,.1f}M Y/Y"
+            else:
+                delta_str = f"Δ {delta_val:+,.1f} Y/Y"
+            if inverted:
+                return delta_str, "inverse"
+            return delta_str, "normal"
+    except Exception:
+        pass
+    return None, "off"
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 2 — Quantitative Scorecard Helpers
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _calc_piotroski(ticker):
+    """Calculate Piotroski F-Score (0–9) using yfinance data."""
+    try:
+        tk = yf.Ticker(ticker)
+        inc = tk.income_stmt
+        bs = tk.balance_sheet
+        cf = tk.cash_flow
+        if inc is None or inc.empty or bs is None or bs.empty or cf is None or cf.empty:
+            return None
+        if len(inc.columns) < 2 or len(bs.columns) < 2 or len(cf.columns) < 2:
+            return None
+
+        score = 0
+
+        # Helper to find a row value
+        def _get(df, labels, col=0):
+            for lbl in labels:
+                if lbl in df.index:
+                    v = df.loc[lbl].iloc[col]
+                    if pd.notna(v):
+                        return float(v)
+            return None
+
+        # 1. Positive Net Income
+        ni_curr = _get(inc, ["Net Income", "NetIncome"])
+        if ni_curr is not None and ni_curr > 0:
+            score += 1
+
+        # 2. Positive ROA (NI / Total Assets)
+        ta_curr = _get(bs, ["Total Assets", "TotalAssets"])
+        if ni_curr is not None and ta_curr is not None and ta_curr > 0:
+            roa_curr = ni_curr / ta_curr
+            if roa_curr > 0:
+                score += 1
+
+            # 5. Improving ROA
+            ni_prev = _get(inc, ["Net Income", "NetIncome"], 1)
+            ta_prev = _get(bs, ["Total Assets", "TotalAssets"], 1)
+            if ni_prev is not None and ta_prev is not None and ta_prev > 0:
+                roa_prev = ni_prev / ta_prev
+                if roa_curr > roa_prev:
+                    score += 1
+
+        # 3. Positive Operating Cash Flow
+        ocf_curr = _get(cf, ["Operating Cash Flow", "OperatingCashFlow", "Total Cash From Operating Activities"])
+        if ocf_curr is not None and ocf_curr > 0:
+            score += 1
+
+        # 4. Cash Flow > Net Income (Accruals)
+        if ocf_curr is not None and ni_curr is not None and ocf_curr > ni_curr:
+            score += 1
+
+        # 6. Decreasing leverage (Long-Term Debt / Total Assets)
+        ltd_curr = _get(bs, ["Long Term Debt", "LongTermDebt"])
+        ltd_prev = _get(bs, ["Long Term Debt", "LongTermDebt"], 1)
+        if ltd_curr is not None and ltd_prev is not None and ta_curr and ta_curr > 0:
+            ta_prev_val = _get(bs, ["Total Assets", "TotalAssets"], 1)
+            if ta_prev_val and ta_prev_val > 0:
+                lev_curr = ltd_curr / ta_curr
+                lev_prev = ltd_prev / ta_prev_val
+                if lev_curr < lev_prev:
+                    score += 1
+
+        # 7. Improving current ratio
+        ca_curr = _get(bs, ["Current Assets", "CurrentAssets"])
+        cl_curr = _get(bs, ["Current Liabilities", "CurrentLiabilities"])
+        ca_prev = _get(bs, ["Current Assets", "CurrentAssets"], 1)
+        cl_prev = _get(bs, ["Current Liabilities", "CurrentLiabilities"], 1)
+        if ca_curr and cl_curr and cl_curr > 0 and ca_prev and cl_prev and cl_prev > 0:
+            cr_curr = ca_curr / cl_curr
+            cr_prev = ca_prev / cl_prev
+            if cr_curr > cr_prev:
+                score += 1
+
+        # 8. No new share issuance
+        shares_curr = _get(bs, ["Ordinary Shares Number", "Share Issued", "ShareIssued"])
+        shares_prev = _get(bs, ["Ordinary Shares Number", "Share Issued", "ShareIssued"], 1)
+        if shares_curr is not None and shares_prev is not None:
+            if shares_curr <= shares_prev:
+                score += 1
+
+        # 9. Improving gross margin
+        gp_curr = _get(inc, ["Gross Profit", "GrossProfit"])
+        gp_prev = _get(inc, ["Gross Profit", "GrossProfit"], 1)
+        rev_curr = _get(inc, ["Total Revenue", "TotalRevenue"])
+        rev_prev = _get(inc, ["Total Revenue", "TotalRevenue"], 1)
+        if gp_curr and rev_curr and rev_curr > 0 and gp_prev and rev_prev and rev_prev > 0:
+            gm_curr = gp_curr / rev_curr
+            gm_prev = gp_prev / rev_prev
+            if gm_curr > gm_prev:
+                score += 1
+
+        return score
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=3600)
+def _calc_altman(ticker):
+    """Calculate Altman Z-Score using yfinance data."""
+    try:
+        tk = yf.Ticker(ticker)
+        info = tk.info or {}
+        bs = tk.balance_sheet
+        inc = tk.income_stmt
+        if bs is None or bs.empty or inc is None or inc.empty:
+            return None
+
+        def _get(df, labels, col=0):
+            for lbl in labels:
+                if lbl in df.index:
+                    v = df.loc[lbl].iloc[col]
+                    if pd.notna(v):
+                        return float(v)
+            return None
+
+        ta = _get(bs, ["Total Assets", "TotalAssets"])
+        if ta is None or ta == 0:
+            return None
+
+        ca = _get(bs, ["Current Assets", "CurrentAssets"]) or 0
+        cl = _get(bs, ["Current Liabilities", "CurrentLiabilities"]) or 0
+        wc = ca - cl  # Working Capital
+
+        re = _get(bs, ["Retained Earnings", "RetainedEarnings"]) or 0
+        ebit = _get(inc, ["EBIT", "Ebit"]) or 0
+        rev = _get(inc, ["Total Revenue", "TotalRevenue"]) or 0
+
+        mc = info.get("marketCap") or 0
+        tl = _get(bs, ["Total Liabilities Net Minority Interest", "TotalLiabilitiesNetMinorityInterest"]) or 0
+        if tl == 0:
+            tl = _get(bs, ["Total Debt", "TotalDebt"]) or 0
+
+        # Z = 1.2*(WC/TA) + 1.4*(RE/TA) + 3.3*(EBIT/TA) + 0.6*(MC/TL) + 1.0*(Rev/TA)
+        a = wc / ta
+        b = re / ta
+        c = ebit / ta
+        d = (mc / tl) if tl > 0 else 5.0  # Cap at 5 if no liabilities
+        e = rev / ta
+
+        z = 1.2 * a + 1.4 * b + 3.3 * c + 0.6 * d + 1.0 * e
+        return round(z, 2)
+    except Exception:
+        return None
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 4 — Historical Chart Helper
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _get_historical_series(ticker, metric_key):
+    """Fetch historical time-series data for a metric."""
+    try:
+        tk = yf.Ticker(ticker)
+
+        if metric_key in ("price", "market_cap", "beta"):
+            hist = tk.history(period="5y")
+            if hist is not None and not hist.empty:
+                return pd.DataFrame({"Close": hist["Close"]})
+            return pd.DataFrame()
+
+        if metric_key in ("revenue", "gross_margin", "op_margin", "profit_margin"):
+            inc = tk.income_stmt
+            if inc is None or inc.empty:
+                return pd.DataFrame()
+            rev_label = None
+            for rl in ("Total Revenue", "TotalRevenue"):
+                if rl in inc.index:
+                    rev_label = rl
+                    break
+            if rev_label is None:
+                return pd.DataFrame()
+
+            if metric_key == "revenue":
+                data = inc.loc[rev_label].dropna().sort_index()
+                return pd.DataFrame({"Revenue": data})
+
+            metric_labels = {
+                "gross_margin": ("Gross Profit", "GrossProfit"),
+                "op_margin": ("Operating Income", "OperatingIncome", "EBIT", "Ebit"),
+                "profit_margin": ("Net Income", "NetIncome"),
+            }
+            labels = metric_labels.get(metric_key, [])
+            num_label = None
+            for nl in labels:
+                if nl in inc.index:
+                    num_label = nl
+                    break
+            if num_label:
+                rev_series = inc.loc[rev_label].dropna().sort_index()
+                num_series = inc.loc[num_label].dropna().sort_index()
+                common_idx = rev_series.index.intersection(num_series.index)
+                if len(common_idx) > 0:
+                    margins = (num_series[common_idx] / rev_series[common_idx] * 100)
+                    return pd.DataFrame({metric_key: margins})
+            return pd.DataFrame()
+
+        if metric_key == "fcf":
+            cf = tk.cash_flow
+            if cf is None or cf.empty:
+                return pd.DataFrame()
+            for label in ("Free Cash Flow", "FreeCashFlow"):
+                if label in cf.index:
+                    data = cf.loc[label].dropna().sort_index()
+                    return pd.DataFrame({"FCF": data})
+            return pd.DataFrame()
+
+    except Exception:
+        return pd.DataFrame()
+    return pd.DataFrame()
+
+
+def _render_historical_chart(ticker, metric_key, label):
+    """Render a Plotly chart for a historical metric within an expander."""
+    with st.expander(f"📈 {label} — Historical Trend"):
+        df = _get_historical_series(ticker, metric_key)
+        if df is not None and not df.empty:
+            fig = go.Figure()
+            col_name = df.columns[0]
+            fig.add_trace(go.Scatter(
+                x=df.index,
+                y=df[col_name],
+                mode='lines+markers' if len(df) < 20 else 'lines',
+                name=col_name,
+                line=dict(color='#00b4d8', width=2),
+                marker=dict(size=6, color='#00b4d8'),
+            ))
+            fig.update_layout(
+                template='plotly_dark',
+                paper_bgcolor='#161b22',
+                plot_bgcolor='#0d1117',
+                margin=dict(l=40, r=20, t=30, b=30),
+                xaxis=dict(gridcolor='rgba(255,255,255,0.06)'),
+                yaxis=dict(gridcolor='rgba(255,255,255,0.06)'),
+                height=300,
+                title=dict(text=f"{label} — {ticker}", font=dict(size=13, color='#e6edf3')),
+            )
+            st.plotly_chart(fig, use_container_width=True)
+            st.caption(f"Source: yfinance | {ticker}")
+        else:
+            st.caption(f"No historical data available for {label}.")
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # MODULE: FRED Data
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -664,6 +1338,7 @@ def get_financials(ticker, fred_key=""):
     roe = info.get("returnOnEquity")
     debt_equity = info.get("debtToEquity")
     ev_ebitda = info.get("enterpriseToEbitda")
+    ebitda = info.get("ebitda")
 
     fcf_yield = None
     if fcf and market_cap and market_cap > 0:
@@ -678,26 +1353,31 @@ def get_financials(ticker, fred_key=""):
         inc = tk.income_stmt
         bs = tk.balance_sheet
         if inc is not None and not inc.empty and bs is not None and not bs.empty:
-            ebit = None
+            ebit_val = None
             for label in ("EBIT", "Ebit"):
                 if label in inc.index:
-                    ebit = inc.loc[label].iloc[0]
+                    ebit_val = inc.loc[label].iloc[0]
                     break
-            if ebit is not None and pd.notna(ebit):
-                nopat = float(ebit) * 0.79
-                ta = cl = None
+            if ebit_val is not None and pd.notna(ebit_val):
+                nopat = float(ebit_val) * 0.79
+                ta = cl_val = None
                 for label in ("Total Assets", "TotalAssets"):
                     if label in bs.index:
                         ta = float(bs.loc[label].iloc[0])
                         break
                 for label in ("Current Liabilities", "CurrentLiabilities"):
                     if label in bs.index:
-                        cl = float(bs.loc[label].iloc[0])
+                        cl_val = float(bs.loc[label].iloc[0])
                         break
-                if ta and cl and (ta - cl) > 0:
-                    roic = nopat / (ta - cl)
+                if ta and cl_val and (ta - cl_val) > 0:
+                    roic = nopat / (ta - cl_val)
     except Exception:
         pass
+
+    # Net Debt / EBITDA
+    net_debt_ebitda = None
+    if net_debt is not None and ebitda is not None and ebitda > 0:
+        net_debt_ebitda = net_debt / ebitda
 
     return {
         "ticker": ticker.upper(),
@@ -716,7 +1396,7 @@ def get_financials(ticker, fred_key=""):
         "total_debt": total_debt, "total_cash": total_cash, "net_debt": net_debt,
         "eps_ttm": eps_ttm, "eps_fwd": eps_fwd, "roic": roic,
         "recommendation": recommendation, "roe": roe, "debt_equity": debt_equity,
-        "ev_ebitda": ev_ebitda,
+        "ev_ebitda": ev_ebitda, "ebitda": ebitda, "net_debt_ebitda": net_debt_ebitda,
     }
 
 
@@ -779,6 +1459,76 @@ def get_news(ticker):
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# CHANGE 3 — Recent Operating Developments
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _get_recent_developments(ticker, company_name):
+    """Fetch recent developments: news + SEC filings."""
+    developments = []
+
+    # 1. Google News RSS — 5 most recent
+    try:
+        url = f"https://news.google.com/rss/search?q={quote_plus(company_name + ' earnings OR guidance OR acquisition OR restructuring OR product launch')}&hl=en-US&gl=US&ceid=US:en"
+        r = requests.get(url, timeout=10)
+        root = ET.fromstring(r.content)
+        for item in root.findall(".//item")[:5]:
+            title = item.findtext("title", "")
+            date = item.findtext("pubDate", "")
+            source = item.findtext("source", "Google News")
+            link = item.findtext("link", "")
+            if title:
+                # Parse date
+                date_str = ""
+                if date:
+                    try:
+                        from email.utils import parsedate_to_datetime
+                        dt = parsedate_to_datetime(date)
+                        date_str = dt.strftime("%b %d, %Y")
+                    except Exception:
+                        date_str = date[:16]
+                developments.append({
+                    "text": title,
+                    "date": date_str,
+                    "source": source,
+                    "type": "news",
+                    "link": link,
+                })
+    except Exception:
+        pass
+
+    # 2. SEC EDGAR — 3 most recent 10-Q/10-K
+    try:
+        cik = _get_sec_cik(ticker)
+        if cik:
+            url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+            r = requests.get(url, headers=SEC_HEADERS, timeout=10)
+            if r.status_code == 200:
+                data = r.json()
+                recent = data.get("filings", {}).get("recent", {})
+                forms = recent.get("form", [])
+                dates = recent.get("filingDate", [])
+                accessions = recent.get("accessionNumber", [])
+                count = 0
+                for idx, form in enumerate(forms):
+                    if form in ("10-K", "10-Q") and count < 3:
+                        acc = accessions[idx].replace("-", "")
+                        filing_url = f"https://www.sec.gov/Archives/edgar/data/{cik.lstrip('0')}/{acc}/{accessions[idx]}-index.htm"
+                        developments.append({
+                            "text": f"{form} filing submitted",
+                            "date": dates[idx] if idx < len(dates) else "",
+                            "source": f"SEC {form}",
+                            "type": "filing",
+                            "link": filing_url,
+                        })
+                        count += 1
+    except Exception:
+        pass
+
+    return developments[:8]
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # MODULE: SEC EDGAR
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -828,6 +1578,63 @@ def _sec_efts_search(query, forms="10-K,10-Q", limit=5):
     except Exception:
         pass
     return []
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 9A — DEF 14A Board Coverage
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=86400)
+def _get_board_from_def14a(ticker):
+    """Fetch director names from most recent DEF 14A filing."""
+    try:
+        cik = _get_sec_cik(ticker)
+        if not cik:
+            return []
+        # Get submissions to find DEF 14A
+        url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+        r = requests.get(url, headers=SEC_HEADERS, timeout=10)
+        if r.status_code != 200:
+            return []
+        data = r.json()
+        recent = data.get("filings", {}).get("recent", {})
+        forms = recent.get("form", [])
+        accessions = recent.get("accessionNumber", [])
+        primary_docs = recent.get("primaryDocument", [])
+
+        # Find most recent DEF 14A
+        for idx, form in enumerate(forms):
+            if form == "DEF 14A":
+                acc = accessions[idx].replace("-", "")
+                cik_clean = cik.lstrip("0")
+                # Get the filing index to find the document
+                index_url = f"https://www.sec.gov/Archives/edgar/data/{cik_clean}/{acc}/{accessions[idx]}-index.htm"
+                doc_url = f"https://www.sec.gov/Archives/edgar/data/{cik_clean}/{acc}/{primary_docs[idx]}" if idx < len(primary_docs) else None
+
+                if doc_url:
+                    try:
+                        doc_r = requests.get(doc_url, headers=SEC_HEADERS, timeout=15)
+                        if doc_r.status_code == 200:
+                            text = doc_r.text
+                            # Extract director names via regex patterns
+                            directors = set()
+                            # Pattern: "Name, Age XX, has served as..."
+                            pattern1 = re.findall(r'([A-Z][a-z]+ (?:[A-Z]\. )?[A-Z][a-z]+)(?:,\s*(?:age\s*\d+|Age\s*\d+))', text)
+                            for name in pattern1:
+                                if len(name) > 5 and len(name) < 40:
+                                    directors.add(name)
+                            # Pattern: "Director since YYYY"
+                            pattern2 = re.findall(r'([A-Z][a-z]+ (?:[A-Z]\. )?[A-Z][a-z]+)(?:.*?[Dd]irector)', text[:50000])
+                            for name in pattern2:
+                                if len(name) > 5 and len(name) < 40:
+                                    directors.add(name)
+                            return list(directors)[:20]
+                    except Exception:
+                        pass
+                return []
+        return []
+    except Exception:
+        return []
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -968,13 +1775,14 @@ def _get_tenure_performance(ticker, start_year):
             "stock_annual": stock_ann,
             "spy_annual": spy_ann,
             "years": years,
+            "start_year": start_year,
         }
     except Exception:
         return None
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# MODULE: Competition — Auto Peer Discovery
+# MODULE: Competition — Auto Peer Discovery (CHANGE 7)
 # ═══════════════════════════════════════════════════════════════════════
 
 @st.cache_data(ttl=3600)
@@ -995,44 +1803,44 @@ def get_peers_fmp(ticker, api_key):
 
 
 @st.cache_data(ttl=3600)
-def _discover_peers_auto(ticker, sector, industry, company_name, fmp_key=""):
-    """Auto-discover peers using multiple sources. No manual input needed."""
+def _discover_peers_auto(ticker, sector, industry, company_name, industry_key="", fmp_key=""):
+    """Auto-discover peers using industry-keyed fallbacks, FMP, and sector fallbacks."""
     peers = set()
 
     # 1. FMP (optional enhancement)
     if fmp_key:
         try:
             fmp_peers = get_peers_fmp(ticker, fmp_key)
-            peers.update(fmp_peers)
+            # Validate FMP peers share same industryKey — discard mismatches
+            if industry_key:
+                validated = []
+                for p in fmp_peers:
+                    try:
+                        p_info = yf.Ticker(p).info or {}
+                        if p_info.get("industryKey", "") == industry_key:
+                            validated.append(p)
+                    except Exception:
+                        validated.append(p)  # Keep if can't verify
+                    time.sleep(0.1)
+                peers.update(validated[:10])
+            else:
+                peers.update(fmp_peers)
         except Exception:
             pass
 
-    # 2. yfinance sector peers — check for recommendations or similar tickers
-    try:
-        tk = yf.Ticker(ticker)
-        # Some yfinance versions expose recommendations with peer data
-        recs = tk.recommendations
-        if recs is not None and not recs.empty:
-            pass  # recommendations don't contain peer tickers directly
-    except Exception:
-        pass
+    # 2. Industry-keyed fallbacks (primary)
+    if industry_key:
+        industry_fallbacks = INDUSTRY_PEER_FALLBACKS.get(industry_key, [])
+        for fb in industry_fallbacks:
+            if fb.upper() != ticker.upper():
+                peers.add(fb.upper())
 
-    # 3. SEC EDGAR full-text search for companies in same industry
+    # 3. Sector-based fallbacks (secondary, if not enough from industry)
     if len(peers) < 6:
-        try:
-            results = _sec_efts_search(f'"{industry}" competitors', forms="10-K", limit=10)
-            for r in results:
-                company = r.get("company", "")
-                if company and company.lower() != company_name.lower():
-                    pass  # SEC results don't give tickers directly
-        except Exception:
-            pass
-
-    # 4. Sector-based fallbacks (always add to ensure we have peers)
-    fallbacks = SECTOR_PEER_FALLBACKS.get(sector, [])
-    for fb in fallbacks:
-        if fb.upper() != ticker.upper():
-            peers.add(fb.upper())
+        fallbacks = SECTOR_PEER_FALLBACKS.get(sector, [])
+        for fb in fallbacks:
+            if fb.upper() != ticker.upper():
+                peers.add(fb.upper())
 
     # Remove the subject ticker
     peers.discard(ticker.upper())
@@ -1306,7 +2114,77 @@ def _build_porter_narrative(company_name, sector, industry, force_name, rating, 
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# SIDEBAR
+# CHANGE 11 — Commodity Prices Helper
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _get_commodity_prices(symbols):
+    """Fetch live commodity/futures prices from yfinance."""
+    results = {}
+    commodity_names = {
+        "KC=F": "Coffee",
+        "CL=F": "Crude Oil (WTI)",
+        "NG=F": "Natural Gas",
+        "ZW=F": "Wheat",
+        "ZC=F": "Corn",
+        "GC=F": "Gold",
+        "HG=F": "Copper",
+        "SI=F": "Silver",
+    }
+    for sym in symbols:
+        try:
+            tk = yf.Ticker(sym)
+            hist = tk.history(period="5d")
+            if hist is not None and not hist.empty:
+                price = float(hist["Close"].iloc[-1])
+                results[sym] = {
+                    "name": commodity_names.get(sym, sym),
+                    "price": price,
+                }
+        except Exception:
+            pass
+    return results
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 11B — Google Custom Search Images
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _google_image_search(query, api_key, cse_id, num=4):
+    """Search Google Custom Search JSON API for images."""
+    if not api_key or not cse_id:
+        return []
+    try:
+        r = requests.get(
+            "https://www.googleapis.com/customsearch/v1",
+            params={
+                "q": query,
+                "key": api_key,
+                "cx": cse_id,
+                "searchType": "image",
+                "num": min(num, 10),
+                "safe": "active",
+            },
+            timeout=10,
+        )
+        if r.status_code == 200:
+            items = r.json().get("items", [])
+            results = []
+            for item in items[:num]:
+                results.append({
+                    "url": item.get("link", ""),
+                    "title": item.get("title", ""),
+                    "source": item.get("displayLink", ""),
+                })
+            return results
+    except Exception:
+        pass
+    return []
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# SIDEBAR (CHANGE 1 — Hide API Keys After Entry)
 # ═══════════════════════════════════════════════════════════════════════
 
 with st.sidebar:
@@ -1316,20 +2194,115 @@ with st.sidebar:
         'EQUITY RESEARCH TERMINAL</span></div>',
         unsafe_allow_html=True,
     )
-    ticker = st.text_input("Ticker", value="AMRZ").upper().strip()
+    sidebar_ticker_input = st.text_input("Ticker", value="AMRZ").upper().strip()
     st.divider()
-    fred_key = st.text_input("FRED API Key", type="password",
-                             help="Free at https://fred.stlouisfed.org/docs/api/api_key.html")
-    fmp_key = st.text_input("FMP API Key (optional)", type="password",
-                            help="Optional: enhances peer discovery. Free at https://site.financialmodelingprep.com/developer/docs")
+
+    # CHANGE 1 — API Key management with session state
+    if "keys_submitted" not in st.session_state:
+        st.session_state["keys_submitted"] = False
+    if "fred_key" not in st.session_state:
+        st.session_state["fred_key"] = ""
+    if "fmp_key" not in st.session_state:
+        st.session_state["fmp_key"] = ""
+    if "google_cse_key" not in st.session_state:
+        st.session_state["google_cse_key"] = ""
+    if "google_cse_id" not in st.session_state:
+        st.session_state["google_cse_id"] = ""
+
+    if not st.session_state["keys_submitted"]:
+        with st.form("api_keys_form"):
+            fred_key_input = st.text_input("FRED API Key", type="password",
+                                           help="Free at https://fred.stlouisfed.org/docs/api/api_key.html")
+            fmp_key_input = st.text_input("FMP API Key (optional)", type="password",
+                                          help="Optional: enhances peer discovery. Free at https://site.financialmodelingprep.com/developer/docs")
+            google_cse_key_input = st.text_input("Google CSE API Key (optional)", type="password",
+                                                  help="For industry trend images. Get at https://console.cloud.google.com/")
+            google_cse_id_input = st.text_input("Google CSE ID (optional)", type="password",
+                                                 help="Custom Search Engine ID")
+            submitted = st.form_submit_button("Apply Keys")
+            if submitted:
+                st.session_state["fred_key"] = fred_key_input
+                st.session_state["fmp_key"] = fmp_key_input
+                st.session_state["google_cse_key"] = google_cse_key_input
+                st.session_state["google_cse_id"] = google_cse_id_input
+                st.session_state["keys_submitted"] = True
+                st.rerun()
+    else:
+        # Show minimal confirmation
+        connected = []
+        if st.session_state["fred_key"]:
+            connected.append("FRED")
+        if st.session_state["fmp_key"]:
+            connected.append("FMP")
+        if st.session_state["google_cse_key"]:
+            connected.append("Google CSE")
+        if connected:
+            st.markdown(
+                f'<p style="color:#00c853;font-size:12px;font-family:Inter,sans-serif;">✅ {", ".join(connected)} connected</p>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<p style="color:#8b949e;font-size:12px;font-family:Inter,sans-serif;">No API keys provided</p>',
+                unsafe_allow_html=True,
+            )
+        if st.button("🔑 Reset Keys"):
+            st.session_state["keys_submitted"] = False
+            st.session_state["fred_key"] = ""
+            st.session_state["fmp_key"] = ""
+            st.session_state["google_cse_key"] = ""
+            st.session_state["google_cse_id"] = ""
+            st.rerun()
+
+    fred_key = st.session_state["fred_key"]
+    fmp_key = st.session_state["fmp_key"]
+    google_cse_key = st.session_state["google_cse_key"]
+    google_cse_id = st.session_state["google_cse_id"]
+
     st.caption("Keys are session-only — never stored or logged.")
     st.divider()
     st.caption("Data: yfinance · FRED · SEC EDGAR · Wikipedia · Google News")
     st.caption(f"Session: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 
+
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 8 — Active Ticker Logic (Clickable Peer Switch)
+# ═══════════════════════════════════════════════════════════════════════
+
+if "active_ticker" not in st.session_state:
+    st.session_state["active_ticker"] = None
+if "original_ticker" not in st.session_state:
+    st.session_state["original_ticker"] = sidebar_ticker_input
+
+# Update original_ticker when sidebar changes
+if sidebar_ticker_input != st.session_state.get("original_ticker"):
+    st.session_state["original_ticker"] = sidebar_ticker_input
+    st.session_state["active_ticker"] = None
+
+active_ticker = st.session_state.get("active_ticker") or sidebar_ticker_input
+original_ticker = st.session_state.get("original_ticker", sidebar_ticker_input)
+
 # ═══════════════════════════════════════════════════════════════════════
 # HEADER
 # ═══════════════════════════════════════════════════════════════════════
+
+# Breadcrumb bar if viewing a peer
+if st.session_state.get("active_ticker") and st.session_state["active_ticker"] != original_ticker:
+    bc_col1, bc_col2 = st.columns([6, 1])
+    with bc_col1:
+        st.markdown(
+            f'<div class="breadcrumb-bar">'
+            f'Home: <span class="active-ticker">{original_ticker}</span> → '
+            f'Viewing: <span class="active-ticker">{active_ticker}</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with bc_col2:
+        if st.button("← Back"):
+            st.session_state["active_ticker"] = None
+            st.rerun()
+
+ticker = active_ticker
 
 st.markdown(
     f'<h1 style="margin-bottom:0;font-family:Inter,sans-serif;">Equity Research Dashboard</h1>'
@@ -1346,34 +2319,39 @@ with st.spinner("Loading financial data..."):
     fin = get_financials(ticker, fred_key)
 
 # ═══════════════════════════════════════════════════════════════════════
-# TABS
+# TABS (CHANGES 6, 12 — Remove Valuation and Sources tabs)
 # ═══════════════════════════════════════════════════════════════════════
 
-tab_overview, tab_fin, tab_val, tab_comp, tab_mgmt, tab_porter, tab_macro, tab_src = st.tabs(
-    ["Overview", "Financials", "Valuation", "Competition", "Management",
-     "Porter's 5 Forces", "Macro", "Sources"]
+tab_overview, tab_fin, tab_comp, tab_mgmt, tab_porter, tab_macro = st.tabs(
+    ["Overview", "Financials", "Competition", "Management",
+     "Porter's 5 Forces", "Macro"]
 )
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Overview
+# TAB: Overview (CHANGES 2, 3, 4, 5, 13)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_overview:
     _section_header(f"{fin['name']} ({fin['ticker']})", source="yfinance")
 
-    # KPI Cards Row
+    # KPI Cards Row with Y/Y deltas (CHANGE 13)
     kc1, kc2, kc3, kc4, kc5, kc6 = st.columns(6)
     with kc1:
         price_val = f"${fin['price']:,.2f}" if fin["price"] else "N/A"
-        st.metric("Price", price_val)
+        d_str, d_color = _delta_for_metric(ticker, "price")
+        st.metric("Price", price_val, delta=d_str, delta_color=d_color)
+        _render_historical_chart(ticker, "price", "Price")
     with kc2:
-        st.metric("Market Cap", _fmt_large_num(fin["market_cap"]))
+        d_str, d_color = _delta_for_metric(ticker, "market_cap")
+        st.metric("Market Cap", _fmt_large_num(fin["market_cap"]), delta=d_str, delta_color=d_color)
     with kc3:
         pe_val = f"{fin['pe']:.1f}" if fin["pe"] else "N/A"
         st.metric("P/E TTM", pe_val)
     with kc4:
         rev_val = _fmt_large_num(fin["revenue"])
-        st.metric("Revenue", rev_val)
+        d_str, d_color = _delta_for_metric(ticker, "revenue")
+        st.metric("Revenue", rev_val, delta=d_str, delta_color=d_color)
+        _render_historical_chart(ticker, "revenue", "Revenue")
     with kc5:
         rg = f"{fin['rev_growth']*100:+.1f}%" if fin["rev_growth"] is not None else "N/A"
         st.metric("Rev Growth", rg)
@@ -1387,56 +2365,293 @@ with tab_overview:
         unsafe_allow_html=True,
     )
 
-    # Full business description with expand/collapse
+    # CHANGE 3 — Full business description (no expander/truncation)
     desc = fin.get("description", "")
     if desc:
-        # Show first 2 sentences as overview
-        sentences = re.split(r'(?<=[.!?])\s+', desc)
-        preview = " ".join(sentences[:2]) if len(sentences) > 2 else desc
-        st.markdown(f"**Business Overview**")
-        st.write(preview)
-        if len(desc) > len(preview) + 10:
-            with st.expander("Read full description"):
-                st.write(desc)
+        st.markdown("**Business Overview**")
+        st.write(desc)
     elif fin["sector"] == "N/A":
         st.info("No company description available — verify that the ticker is correct.")
 
-    # Screening Badges
+    # CHANGE 3 — Recent Operating Developments
     st.markdown("---")
-    _section_header("Screening Badges", source="yfinance")
-    b1, b2, b3, b4, b5 = st.columns(5)
+    _section_header("Recent Operating Developments", source="Google News · SEC EDGAR")
+    devs = _get_recent_developments(ticker, fin["name"])
+    if devs:
+        for dev in devs[:5]:
+            source_chip = f'<span class="source-chip">{dev["source"]}</span>'
+            date_str = f'<span style="color:#8b949e;font-size:11px;font-family:JetBrains Mono,monospace;">{dev["date"]}</span>' if dev["date"] else ""
+            link = dev.get("link", "")
+            text = dev["text"]
+            if link:
+                text = f'<a href="{link}" style="color:#00b4d8;text-decoration:underline;">{text}</a>'
+            st.markdown(
+                f'<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.06);">'
+                f'• {text} {source_chip} {date_str}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+    else:
+        st.caption("No recent developments found.")
 
-    growth_label = _badge(fin["rev_growth"], [0.15, 0.05, 0.0],
-                          ["High Growth", "Moderate Growth", "Low Growth", "Growth N/A"])
-    growth_color = "green" if "High" in growth_label else ("accent" if "Moderate" in growth_label else "muted")
-    b1.markdown(_badge_html(growth_label, growth_color), unsafe_allow_html=True)
+    # CHANGE 2 — Quantitative Screening Scorecard
+    st.markdown("---")
+    _section_header("Quantitative Screening Scorecard", source="yfinance · Computed")
 
-    margin_label = _badge(fin["op_margin"], [0.20, 0.10, 0.0],
-                          ["Strong Margins", "Moderate Margins", "Thin Margins", "Margins N/A"])
-    margin_color = "green" if "Strong" in margin_label else ("accent" if "Moderate" in margin_label else "red")
-    b2.markdown(_badge_html(margin_label, margin_color), unsafe_allow_html=True)
+    # Calculate scorecard metrics
+    piotroski = _calc_piotroski(ticker)
+    altman = _calc_altman(ticker)
 
-    bal_label = _badge_balance(fin["debt_equity"])
-    bal_color = "green" if "Conservative" in bal_label else ("accent" if "Moderate" in bal_label else "red")
-    b3.markdown(_badge_html(bal_label, bal_color), unsafe_allow_html=True)
+    # FCF Conversion Rate
+    fcf_conv = None
+    if fin.get("fcf") is not None:
+        try:
+            tk_temp = yf.Ticker(ticker)
+            inc_temp = tk_temp.income_stmt
+            if inc_temp is not None and not inc_temp.empty:
+                for nl in ("Net Income", "NetIncome"):
+                    if nl in inc_temp.index:
+                        ni_val = float(inc_temp.loc[nl].iloc[0])
+                        if ni_val > 0:
+                            fcf_conv = (float(fin["fcf"]) / ni_val) * 100
+                        break
+        except Exception:
+            pass
 
-    cons_label = _badge_consensus(fin["recommendation"])
-    cons_color = "green" if "Bullish" in cons_label else ("red" if "Bearish" in cons_label else "muted")
-    b4.markdown(_badge_html(cons_label, cons_color), unsafe_allow_html=True)
+    # Gross Margin Trend
+    gm_trend = "N/A"
+    gm_trend_color = "muted"
+    try:
+        tk_temp = yf.Ticker(ticker)
+        inc_temp = tk_temp.income_stmt
+        if inc_temp is not None and not inc_temp.empty:
+            gp_label = rev_label = None
+            for lbl in ("Gross Profit", "GrossProfit"):
+                if lbl in inc_temp.index:
+                    gp_label = lbl
+                    break
+            for lbl in ("Total Revenue", "TotalRevenue"):
+                if lbl in inc_temp.index:
+                    rev_label = lbl
+                    break
+            if gp_label and rev_label and len(inc_temp.columns) >= 3:
+                margins = []
+                for i in range(min(4, len(inc_temp.columns))):
+                    gp = float(inc_temp.loc[gp_label].iloc[i])
+                    rv = float(inc_temp.loc[rev_label].iloc[i])
+                    if rv > 0:
+                        margins.append(gp / rv * 100)
+                if len(margins) >= 2:
+                    avg_3y = np.mean(margins[1:]) if len(margins) > 1 else margins[0]
+                    current_gm = margins[0]
+                    diff = current_gm - avg_3y
+                    if diff > 1:
+                        gm_trend = "Expanding"
+                        gm_trend_color = "green"
+                    elif diff < -1:
+                        gm_trend = "Contracting"
+                        gm_trend_color = "red"
+                    else:
+                        gm_trend = "Stable"
+                        gm_trend_color = "yellow"
+    except Exception:
+        pass
 
-    div_label = _badge_dividend(fin["div_yield"])
-    div_color = "green" if "Strong" in div_label else ("accent" if "Pays" in div_label else "muted")
-    b5.markdown(_badge_html(div_label, div_color), unsafe_allow_html=True)
+    # ROIC vs WACC spread
+    roic_wacc_spread = None
+    if fin.get("roic") is not None and fin.get("wacc") is not None:
+        roic_pct = fin["roic"] * 100
+        roic_wacc_spread = (roic_pct - fin["wacc"]) * 100  # basis points
 
-    # Strength Indicators
-    _section_header("Qualitative Strength Indicators")
-    si1, si2, si3, si4 = st.columns(4)
-    si1.markdown(_strength("Revenue", fin["rev_growth"], 0.10, 0.03))
-    si2.markdown(_strength("Profitability", fin["op_margin"], 0.15, 0.05))
-    si3.markdown(_strength("Cash Generation", fin["fcf_yield"], 0.05, 0.02))
-    si4.markdown(_strength("Return on Equity", fin["roe"], 0.15, 0.08))
+    # EPS Revision
+    eps_revision = None
+    if fin.get("eps_fwd") is not None and fin.get("eps_ttm") is not None and fin["eps_ttm"] != 0:
+        eps_revision = ((fin["eps_fwd"] - fin["eps_ttm"]) / abs(fin["eps_ttm"])) * 100
 
-    # Recent News
+    # Net Debt / EBITDA
+    nd_ebitda = fin.get("net_debt_ebitda")
+
+    # Render scorecard grid
+    sc_cols = st.columns(4)
+
+    with sc_cols[0]:
+        # FCF Conversion
+        if fcf_conv is not None:
+            if fcf_conv >= 90:
+                color, status = "#00c853", "Strong"
+            elif fcf_conv >= 60:
+                color, status = "#f0ad4e", "Moderate"
+            else:
+                color, status = "#ff4444", "Weak"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">FCF Conversion (FCF/NI)</div>'
+                f'<div class="scorecard-value" style="color:{color};">{fcf_conv:.0f}%</div>'
+                f'<div class="scorecard-bench">≥90% green | 60–90% yellow | &lt;60% red</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">FCF Conversion</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires positive net income</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+        # Piotroski
+        if piotroski is not None:
+            if piotroski >= 7:
+                color = "#00c853"
+            elif piotroski >= 4:
+                color = "#f0ad4e"
+            else:
+                color = "#ff4444"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Piotroski F-Score</div>'
+                f'<div class="scorecard-value" style="color:{color};">{piotroski}/9</div>'
+                f'<div class="scorecard-bench">7–9 green | 4–6 yellow | 0–3 red</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Piotroski F-Score</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires financial statements</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+    with sc_cols[1]:
+        # Gross Margin Trend
+        color_map = {"green": "#00c853", "yellow": "#f0ad4e", "red": "#ff4444", "muted": "#8b949e"}
+        st.markdown(
+            f'<div class="scorecard-item">'
+            f'<div class="scorecard-label">Gross Margin Trend</div>'
+            f'<div class="scorecard-value" style="color:{color_map.get(gm_trend_color, "#8b949e")};">{gm_trend}</div>'
+            f'<div class="scorecard-bench">Current vs 3Y avg</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+        # Altman Z-Score
+        if altman is not None:
+            if altman > 2.99:
+                color = "#00c853"
+            elif altman >= 1.81:
+                color = "#f0ad4e"
+            else:
+                color = "#ff4444"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Altman Z-Score</div>'
+                f'<div class="scorecard-value" style="color:{color};">{altman:.2f}</div>'
+                f'<div class="scorecard-bench">&gt;2.99 green | 1.81–2.99 yellow | &lt;1.81 red</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Altman Z-Score</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires balance sheet data</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+    with sc_cols[2]:
+        # ROIC vs WACC
+        if roic_wacc_spread is not None:
+            if roic_wacc_spread > 300:
+                color = "#00c853"
+            elif roic_wacc_spread >= 0:
+                color = "#f0ad4e"
+            else:
+                color = "#ff4444"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">ROIC vs WACC Spread</div>'
+                f'<div class="scorecard-value" style="color:{color};">{roic_wacc_spread:+.0f} bps</div>'
+                f'<div class="scorecard-bench">&gt;300bps green | 0–300 yellow | neg red</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">ROIC vs WACC Spread</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires ROIC calculation</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+        # EPS Revision Trend
+        if eps_revision is not None:
+            color = "#00c853" if eps_revision >= 0 else "#ff4444"
+            arrow = "▲" if eps_revision >= 0 else "▼"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">EPS Revision (Fwd vs TTM)</div>'
+                f'<div class="scorecard-value" style="color:{color};">{arrow} {eps_revision:+.1f}%</div>'
+                f'<div class="scorecard-bench">Positive = green | Negative = red</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">EPS Revision</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires forward EPS estimate</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+    with sc_cols[3]:
+        # Net Debt / EBITDA
+        if nd_ebitda is not None:
+            if nd_ebitda < 1:
+                color = "#00c853"
+            elif nd_ebitda <= 3:
+                color = "#f0ad4e"
+            else:
+                color = "#ff4444"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Net Debt / EBITDA</div>'
+                f'<div class="scorecard-value" style="color:{color};">{nd_ebitda:.1f}x</div>'
+                f'<div class="scorecard-bench">&lt;1x green | 1–3x yellow | &gt;3x red</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Net Debt / EBITDA</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires debt and EBITDA data</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+        # Revenue Concentration Risk
+        st.markdown(
+            '<div class="scorecard-item">'
+            '<div class="scorecard-label">Revenue Concentration Risk</div>'
+            '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+            '<div class="scorecard-bench">See SEC EDGAR 10-K for segment data</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+
+    # Recent News (CHANGE 5 — link color already fixed in CSS)
     st.markdown("---")
     _section_header("Recent News", source="Google News · Yahoo Finance")
     news_data = get_news(ticker)
@@ -1453,7 +2668,7 @@ with tab_overview:
         st.caption("No recent news found.")
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Financials
+# TAB: Financials (CHANGE 6 — includes Cost of Capital; CHANGE 4, 13)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_fin:
@@ -1462,18 +2677,39 @@ with tab_fin:
     fc1, fc2, fc3 = st.columns(3)
     with fc1:
         st.markdown("**Income & Growth**")
+        d_str, d_color = _delta_for_metric(ticker, "revenue")
         st.metric("Revenue", _fmt_large_num(fin["revenue"]),
-                  delta=f"{fin['rev_growth']*100:+.1f}% YoY" if fin["rev_growth"] is not None else None)
-        st.metric("Gross Margin", _fmt_pct(fin["gross_margin"]) if fin["gross_margin"] else "N/A")
-        st.metric("Operating Margin", _fmt_pct(fin["op_margin"]) if fin["op_margin"] else "N/A")
-        st.metric("Profit Margin", _fmt_pct(fin["profit_margin"]) if fin["profit_margin"] else "N/A")
+                  delta=d_str or (f"{fin['rev_growth']*100:+.1f}% YoY" if fin["rev_growth"] is not None else None),
+                  delta_color=d_color if d_str else "normal")
+        _render_historical_chart(ticker, "revenue", "Revenue")
+
+        d_str, d_color = _delta_for_metric(ticker, "gross_margin")
+        gm_display = _fmt_pct(fin["gross_margin"]) if fin["gross_margin"] else "N/A"
+        st.metric("Gross Margin", gm_display, delta=f"{d_str}" if d_str else None, delta_color=d_color)
+        _render_historical_chart(ticker, "gross_margin", "Gross Margin")
+
+        d_str, d_color = _delta_for_metric(ticker, "op_margin")
+        om_display = _fmt_pct(fin["op_margin"]) if fin["op_margin"] else "N/A"
+        st.metric("Operating Margin", om_display, delta=f"{d_str}" if d_str else None, delta_color=d_color)
+        _render_historical_chart(ticker, "op_margin", "Operating Margin")
+
+        d_str, d_color = _delta_for_metric(ticker, "profit_margin")
+        pm_display = _fmt_pct(fin["profit_margin"]) if fin["profit_margin"] else "N/A"
+        st.metric("Profit Margin", pm_display, delta=f"{d_str}" if d_str else None, delta_color=d_color)
 
     with fc2:
         st.markdown("**Cash & Debt**")
-        st.metric("Free Cash Flow", _fmt_large_num(fin["fcf"]))
+        d_str, d_color = _delta_for_metric(ticker, "fcf")
+        st.metric("Free Cash Flow", _fmt_large_num(fin["fcf"]), delta=d_str, delta_color=d_color)
+        _render_historical_chart(ticker, "fcf", "Free Cash Flow")
+
         st.metric("FCF Yield", _fmt_pct(fin["fcf_yield"]) if fin["fcf_yield"] else "N/A")
-        st.metric("Total Debt", _fmt_large_num(fin["total_debt"]))
-        st.metric("Net Debt", _fmt_large_num(fin["net_debt"]))
+
+        d_str, d_color = _delta_for_metric(ticker, "total_debt", inverted=True)
+        st.metric("Total Debt", _fmt_large_num(fin["total_debt"]), delta=d_str, delta_color=d_color)
+
+        d_str, d_color = _delta_for_metric(ticker, "net_debt", inverted=True)
+        st.metric("Net Debt", _fmt_large_num(fin["net_debt"]), delta=d_str, delta_color=d_color)
 
     with fc3:
         st.markdown("**Returns & Efficiency**")
@@ -1486,18 +2722,15 @@ with tab_fin:
     # EPS row
     st.markdown("---")
     ep1, ep2, ep3, ep4 = st.columns(4)
-    ep1.metric("EPS TTM", f"${fin['eps_ttm']:.2f}" if fin["eps_ttm"] else "N/A")
+    d_str, d_color = _delta_for_metric(ticker, "eps_ttm")
+    ep1.metric("EPS TTM", f"${fin['eps_ttm']:.2f}" if fin["eps_ttm"] else "N/A", delta=d_str, delta_color=d_color)
     ep2.metric("EPS Forward", f"${fin['eps_fwd']:.2f}" if fin["eps_fwd"] else "N/A")
     ep3.metric("52W High", f"${fin['52w_high']:,.2f}" if fin["52w_high"] else "N/A")
     ep4.metric("52W Low", f"${fin['52w_low']:,.2f}" if fin["52w_low"] else "N/A")
 
-# ═══════════════════════════════════════════════════════════════════════
-# TAB: Valuation
-# ═══════════════════════════════════════════════════════════════════════
-
-with tab_val:
+    # Valuation Multiples (moved some from removed tab)
+    st.markdown("---")
     _section_header("Valuation Multiples", source="yfinance")
-
     vc1, vc2, vc3, vc4, vc5 = st.columns(5)
     vc1.metric("P/E TTM", f"{fin['pe']:.1f}" if fin["pe"] else "N/A")
     vc2.metric("Forward P/E", f"{fin['fwd_pe']:.1f}" if fin["fwd_pe"] else "N/A")
@@ -1505,28 +2738,29 @@ with tab_val:
     vc4.metric("FCF Yield", _fmt_pct(fin["fcf_yield"]) if fin["fcf_yield"] else "N/A")
     vc5.metric("Div Yield", _fmt_pct(fin["div_yield"]) if fin["div_yield"] else "N/A")
 
-    st.markdown("---")
-    st.markdown("**Cost of Capital**")
-    cc1, cc2, cc3, cc4 = st.columns(4)
-    cc1.metric("Risk-Free Rate", f"{fin['rf']:.2f}%")
-    cc2.metric("Beta", f"{fin['beta']:.2f}" if fin["beta"] else "N/A")
-    cc3.metric("Cost of Equity", f"{fin['cost_eq']:.1f}%")
-    cc4.metric("WACC (est.)", f"{fin['wacc']:.1f}%")
-
-    if not fred_key:
-        st.info(f"Without a FRED key, WACC uses a Treasury fallback of {RF_FALLBACK}%.")
+    # CHANGE 6 — Cost of Capital in collapsed expander
+    with st.expander("Cost of Capital"):
+        cc1, cc2, cc3, cc4 = st.columns(4)
+        cc1.metric("Risk-Free Rate", f"{fin['rf']:.2f}%")
+        cc2.metric("Beta", f"{fin['beta']:.2f}" if fin["beta"] else "N/A")
+        cc3.metric("Cost of Equity", f"{fin['cost_eq']:.1f}%")
+        cc4.metric("WACC (est.)", f"{fin['wacc']:.1f}%")
+        if not fred_key:
+            st.info(f"Without a FRED key, WACC uses a Treasury fallback of {RF_FALLBACK}%.")
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Competition — Auto-Populated
+# TAB: Competition (CHANGES 7, 8, 13)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_comp:
-    _section_header("Peer Comparison", source="yfinance · FMP · Sector Fallbacks")
+    _section_header("Peer Comparison", source="yfinance · FMP · Industry Fallbacks")
 
-    # Auto-discover peers — NO manual input fields
+    # Auto-discover peers — using industry-keyed lookup (CHANGE 7)
     with st.spinner("Discovering peers automatically..."):
         peers = _discover_peers_auto(
-            ticker, fin["sector"], fin["industry"], fin["name"], fmp_key
+            ticker, fin["sector"], fin["industry"], fin["name"],
+            industry_key=fin.get("industryKey", ""),
+            fmp_key=fmp_key,
         )
 
     if not peers:
@@ -1537,14 +2771,58 @@ with tab_comp:
     all_tickers = [ticker] + [p for p in peers if p.upper() != ticker.upper()]
     all_tickers = all_tickers[:15]
 
-    st.caption(f"Showing {len(all_tickers)} peers (auto-discovered from sector: {fin['sector']})")
+    industry_key_display = fin.get("industryKey", "N/A")
+    st.caption(f"Showing {len(all_tickers)} peers (industry: {industry_key_display})")
 
     if all_tickers:
         with st.spinner("Building peer table..."):
-            df = build_peer_table(tuple(all_tickers))
+            peer_df = build_peer_table(tuple(all_tickers))
 
-        if not df.empty:
-            st.dataframe(df, use_container_width=True, hide_index=True)
+        if not peer_df.empty:
+            # CHANGE 8 — Clickable peer cards
+            st.markdown("#### Peer Cards (click to switch)")
+            # Show cards in rows of 4
+            peer_rows = [peer_df.iloc[i:i+4] for i in range(0, len(peer_df), 4)]
+            for row_df in peer_rows:
+                cols = st.columns(4)
+                for idx, (_, row) in enumerate(row_df.iterrows()):
+                    with cols[idx]:
+                        peer_ticker = row.get("Ticker", "")
+                        peer_name = row.get("Company", peer_ticker)
+                        peer_mc = row.get("Mkt Cap ($B)")
+                        peer_pe = row.get("P/E TTM")
+                        peer_rg = row.get("Rev Growth %")
+                        peer_om = row.get("Op Margin %")
+
+                        mc_str = f"${peer_mc:.1f}B" if peer_mc else "N/A"
+                        pe_str = f"{peer_pe:.1f}" if peer_pe else "N/A"
+                        rg_str = f"{peer_rg:+.1f}%" if peer_rg is not None else "N/A"
+                        om_str = f"{peer_om:.1f}%" if peer_om is not None else "N/A"
+
+                        # Highlight current ticker
+                        border_style = "border-left: 3px solid #00b4d8;" if peer_ticker == ticker else ""
+
+                        st.markdown(
+                            f'<div class="peer-card" style="{border_style}">'
+                            f'<div style="font-family:JetBrains Mono,monospace;font-size:14px;font-weight:600;color:#00b4d8;">{peer_ticker}</div>'
+                            f'<div style="font-size:11px;color:#8b949e;margin-bottom:6px;">{peer_name[:30]}</div>'
+                            f'<div style="font-family:JetBrains Mono,monospace;font-size:11px;color:#e6edf3;">'
+                            f'MC: {mc_str} | P/E: {pe_str}<br>'
+                            f'Rev Gr: {rg_str} | Op M: {om_str}'
+                            f'</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+
+                        # Button to switch
+                        if peer_ticker != ticker:
+                            if st.button(f"View {peer_ticker}", key=f"peer_{peer_ticker}"):
+                                st.session_state["active_ticker"] = peer_ticker
+                                st.rerun()
+
+            # Full peer table (still useful)
+            with st.expander("Full Peer Comparison Table"):
+                st.dataframe(peer_df, use_container_width=True, hide_index=True)
         else:
             st.info("No peer data available.")
 
@@ -1565,7 +2843,7 @@ with tab_comp:
         st.info("No peers found for this ticker.")
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Management — Rich In-Page Bios
+# TAB: Management (CHANGE 9 — Board Coverage + Accurate Tenure)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_mgmt:
@@ -1586,17 +2864,50 @@ with tab_mgmt:
         st.markdown("**SEC Quick Links:** " + "  |  ".join(link_parts))
     st.divider()
 
-    # Officers with rich in-page bios
+    # CHANGE 9A — Board Coverage: merge yfinance officers with DEF 14A directors
     officers = mgmt.get("officers", [])
-    if officers:
-        _section_header("C-Suite & Board", source="yfinance · Wikipedia")
-        for officer in officers:
-            name = officer.get("name", "Unknown")
-            title_str = officer.get("title", "N/A")
-            age = officer.get("age")
-            year_born = officer.get("yearBorn")
-            exercised_value = officer.get("exercisedValue")
-            total_pay = officer.get("totalPay")
+    board_directors = _get_board_from_def14a(ticker)
+
+    # Merge and deduplicate
+    all_people = []
+    seen_names = set()
+
+    for officer in officers:
+        name = officer.get("name", "Unknown")
+        if name not in seen_names:
+            seen_names.add(name)
+            all_people.append({
+                "name": name,
+                "title": officer.get("title", "N/A"),
+                "age": officer.get("age"),
+                "yearBorn": officer.get("yearBorn"),
+                "totalPay": officer.get("totalPay"),
+                "startYear": officer.get("startYear"),
+                "source": "yfinance",
+            })
+
+    for dir_name in board_directors:
+        if dir_name not in seen_names:
+            seen_names.add(dir_name)
+            all_people.append({
+                "name": dir_name,
+                "title": "Director (from DEF 14A)",
+                "age": None,
+                "yearBorn": None,
+                "totalPay": None,
+                "startYear": None,
+                "source": "SEC DEF 14A",
+            })
+
+    if all_people:
+        _section_header("C-Suite & Board", source="yfinance · Wikipedia · SEC DEF 14A")
+        for person in all_people:
+            name = person["name"]
+            title_str = person["title"]
+            age = person.get("age")
+            year_born = person.get("yearBorn")
+            total_pay = person.get("totalPay")
+            start_year = person.get("startYear")
 
             with st.expander(f"{name} — {title_str}"):
                 # Key info row
@@ -1610,6 +2921,10 @@ with tab_mgmt:
                         info_parts.append(f"**Total Pay:** ${int(total_pay):,}")
                     except (TypeError, ValueError):
                         pass
+                if start_year:
+                    info_parts.append(f"**Start Year:** {start_year}")
+                if person.get("source") == "SEC DEF 14A":
+                    info_parts.append("**Source:** SEC DEF 14A")
                 if info_parts:
                     st.markdown(" | ".join(info_parts))
 
@@ -1627,32 +2942,30 @@ with tab_mgmt:
                 else:
                     st.caption("No Wikipedia biography found.")
 
-                # Tenure performance vs SPY
+                # CHANGE 9B — Tenure-Based Returns with accurate startYear
                 st.markdown("**Tenure Stock Performance**")
-                # Estimate tenure start from available data
-                start_year = None
-                if year_born and age:
-                    # Rough heuristic: assume executive role in last ~5 years
-                    start_year = max(datetime.now().year - 5, 2015)
+                # Use startYear from yfinance if available; fall back to current_year - 3
+                if start_year and isinstance(start_year, (int, float)):
+                    officer_start_year = int(start_year)
                 else:
-                    start_year = datetime.now().year - 5
+                    officer_start_year = datetime.now().year - 3
 
-                perf = _get_tenure_performance(ticker, start_year)
+                perf = _get_tenure_performance(ticker, officer_start_year)
                 if perf:
                     pc1, pc2 = st.columns(2)
                     with pc1:
                         st.metric(
-                            f"{ticker} Total Return",
+                            f"{ticker} return since {officer_start_year}",
                             f"{perf['stock_total']:+.1f}%",
                             delta=f"{perf['stock_annual']:+.1f}% annualized",
                         )
                     with pc2:
                         st.metric(
-                            "SPY Total Return",
+                            f"SPY return since {officer_start_year}",
                             f"{perf['spy_total']:+.1f}%",
                             delta=f"{perf['spy_annual']:+.1f}% annualized",
                         )
-                    st.caption(f"Performance over {perf['years']:.1f} years (estimated tenure period)")
+                    st.caption(f"{ticker} return since {officer_start_year}: {perf['stock_total']:+.1f}% vs SPY return since {officer_start_year}: {perf['spy_total']:+.1f}% ({perf['years']:.1f} years)")
                 else:
                     st.caption("Insufficient data for tenure performance comparison.")
 
@@ -1784,122 +3097,119 @@ with tab_porter:
     )
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Macro — Industry-Specific Indicators
+# TAB: Macro (CHANGE 11 — Full Overhaul)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_macro:
-    _section_header("Macro Environment", source="FRED · Sector Research")
+    _section_header("Macro Environment", source="yfinance · FRED · Sector Research")
 
-    # Secular Projections
-    st.markdown("### Secular Projections")
-    themes = SECULAR_THEMES.get(fin["sector"], DEFAULT_THEMES)
-    for th in themes:
-        with st.expander(f"{th['title']}"):
-            st.write(th["narrative"])
+    industry_key = fin.get("industryKey", "")
+
+    # CHANGE 11A — Quantitative Secular Projections
+    st.markdown("### Secular Industry Projections")
+    secular = SECULAR_QUANTITATIVE.get(industry_key, DEFAULT_SECULAR)
+
+    sec_c1, sec_c2 = st.columns([2, 1])
+    with sec_c1:
+        st.markdown(f"**Market Size:** {secular['market_size']}")
+        st.markdown(f"**Growth Rate:** {secular['cagr']}")
+        st.markdown(f"**Key Drivers:** {secular['drivers']}")
+        st.write(secular["narrative"])
+
+    with sec_c2:
+        # Live commodity prices
+        commodity_tickers = secular.get("commodity_tickers", [])
+        if commodity_tickers:
+            st.markdown("**Live Commodity Prices**")
+            commodity_prices = _get_commodity_prices(commodity_tickers)
+            for sym, data in commodity_prices.items():
+                st.markdown(
+                    f'<div style="padding:4px 0;">'
+                    f'<span style="color:#8b949e;font-size:11px;">{data["name"]}</span><br>'
+                    f'<span style="font-family:JetBrains Mono,monospace;font-size:16px;color:#e6edf3;">'
+                    f'${data["price"]:,.2f}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.caption("No directly relevant commodity tickers for this industry.")
+
+    # Always show a broader commodity dashboard
+    st.markdown("---")
+    st.markdown("#### Key Commodities & Futures Dashboard")
+    all_commodity_syms = ["CL=F", "NG=F", "GC=F", "HG=F", "SI=F", "ZW=F", "ZC=F", "KC=F"]
+    all_comm_prices = _get_commodity_prices(all_commodity_syms)
+    if all_comm_prices:
+        comm_cols = st.columns(4)
+        for idx, (sym, data) in enumerate(all_comm_prices.items()):
+            with comm_cols[idx % 4]:
+                st.metric(data["name"], f"${data['price']:,.2f}")
+
+    # CHANGE 11B — Google Trend Visuals (if API keys provided)
+    if google_cse_key and google_cse_id:
+        st.markdown("---")
+        st.markdown("### Industry Trend Visuals")
+        search_query = f"{fin['industry']} market trend chart 2024 2025"
+        images = _google_image_search(search_query, google_cse_key, google_cse_id, num=4)
+        if images:
+            img_cols = st.columns(min(len(images), 4))
+            for idx, img in enumerate(images):
+                with img_cols[idx % 4]:
+                    try:
+                        st.image(img["url"], caption=f"{img['title'][:50]} — {img['source']}", use_container_width=True)
+                    except Exception:
+                        st.caption(f"[{img['title'][:50]}]({img['url']})")
+        else:
+            st.caption("No industry trend images found. Check Google CSE configuration.")
 
     st.divider()
 
-    # Industry-specific FRED indicators
-    st.markdown("### Cyclical Indicators")
-    sector_series = SECTOR_FRED_SERIES.get(fin["sector"], DEFAULT_FRED_SERIES)
+    # CHANGE 11C — FRED wrapped in collapsed expander
+    with st.expander("📊 FRED Cyclical Indicators (Advanced)", expanded=False):
+        sector_series = SECTOR_FRED_SERIES.get(fin["sector"], DEFAULT_FRED_SERIES)
+        st.caption(f"Showing indicators relevant to **{fin['sector']}** sector.")
 
-    st.caption(f"Showing indicators relevant to **{fin['sector']}** sector.")
+        if not fred_key:
+            st.warning(
+                "No FRED API key provided. "
+                "[Sign up for a free key](https://fred.stlouisfed.org/docs/api/api_key.html)"
+            )
+            st.info(f"Without a FRED key, WACC uses a Treasury fallback of {RF_FALLBACK}%.")
 
-    if not fred_key:
-        st.warning(
-            "No FRED API key provided. "
-            "[Sign up for a free key](https://fred.stlouisfed.org/docs/api/api_key.html)"
-        )
-        st.info(f"Without a FRED key, WACC uses a Treasury fallback of {RF_FALLBACK}%.")
+            # Show which indicators would be displayed
+            st.markdown("**Indicators available with FRED key:**")
+            for sid, label in sector_series:
+                st.caption(f"- {label} ({sid})")
+        else:
+            cols = st.columns(2)
+            for i, (sid, label) in enumerate(sector_series):
+                with cols[i % 2]:
+                    df = _fetch_fred_series(sid, fred_key)
+                    if not df.empty:
+                        st.markdown(f"**{label}**")
 
-        # Show which indicators would be displayed
-        st.markdown("**Indicators available with FRED key:**")
-        for sid, label in sector_series:
-            st.caption(f"- {label} ({sid})")
-    else:
-        cols = st.columns(2)
-        for i, (sid, label) in enumerate(sector_series):
-            with cols[i % 2]:
-                df = _fetch_fred_series(sid, fred_key)
-                if not df.empty:
-                    st.markdown(f"**{label}**")
+                        # Current value and YoY change (CHANGE 13)
+                        current_val = df.iloc[-1, 0]
+                        yoy_val = None
+                        if len(df) > 252:
+                            yoy_val = current_val - df.iloc[-253, 0]
 
-                    # Current value and YoY change
-                    current_val = df.iloc[-1, 0]
-                    yoy_val = None
-                    if len(df) > 252:
-                        yoy_val = current_val - df.iloc[-253, 0]
-
-                    cv1, cv2 = st.columns(2)
-                    cv1.markdown(
-                        f'<span style="font-family:JetBrains Mono;font-variant-numeric:tabular-nums;'
-                        f'font-size:16px;color:#e6edf3;">{current_val:,.2f}</span>',
-                        unsafe_allow_html=True,
-                    )
-                    if yoy_val is not None:
-                        yoy_color = "#00c853" if yoy_val >= 0 else "#ff4444"
-                        cv2.markdown(
-                            f'<span style="font-family:JetBrains Mono;font-size:13px;'
-                            f'color:{yoy_color};">YoY: {yoy_val:+,.2f}</span>',
+                        cv1, cv2 = st.columns(2)
+                        cv1.markdown(
+                            f'<span style="font-family:JetBrains Mono;font-variant-numeric:tabular-nums;'
+                            f'font-size:16px;color:#e6edf3;">{current_val:,.2f}</span>',
                             unsafe_allow_html=True,
                         )
+                        if yoy_val is not None:
+                            yoy_color = "#00c853" if yoy_val >= 0 else "#ff4444"
+                            yoy_arrow = "▲" if yoy_val >= 0 else "▼"
+                            cv2.markdown(
+                                f'<span class="yoy-delta" style="color:{yoy_color};">'
+                                f'{yoy_arrow} YoY: {yoy_val:+,.2f}</span>',
+                                unsafe_allow_html=True,
+                            )
 
-                    st.line_chart(df, use_container_width=True)
-                    st.caption(f"[View on FRED](https://fred.stlouisfed.org/series/{sid})")
-                else:
-                    st.warning(f"No data for {label}")
-
-# ═══════════════════════════════════════════════════════════════════════
-# TAB: Sources
-# ═══════════════════════════════════════════════════════════════════════
-
-with tab_src:
-    _section_header("Sources & References")
-
-    cik_src = _get_sec_cik(ticker)
-    base_e = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
-
-    st.markdown("### Company Data")
-    st.markdown(f"- [Yahoo Finance — {ticker}](https://finance.yahoo.com/quote/{ticker})")
-    st.markdown("- [yfinance Python package](https://github.com/ranaroussi/yfinance)")
-
-    st.markdown("### SEC Filings")
-    if cik_src:
-        st.markdown(f"- [10-K Filings]({base_e}&CIK={cik_src}&type=10-K&dateb=&owner=include&count=10)")
-        st.markdown(f"- [DEF 14A Filings]({base_e}&CIK={cik_src}&type=DEF+14A&dateb=&owner=include&count=10)")
-        st.markdown(f"- [Form 4 Filings]({base_e}&CIK={cik_src}&type=4&dateb=&owner=include&count=40)")
-        st.markdown(f"- [SEC EDGAR EFTS Search](https://efts.sec.gov/LATEST/search-index?q={quote_plus(fin['name'])})")
-    else:
-        st.caption("SEC CIK not found for this ticker.")
-
-    st.markdown("### News")
-    st.markdown(f"- [Google News RSS](https://news.google.com/rss/search?q={quote_plus(ticker + ' stock')})")
-    st.markdown(f"- [Yahoo Finance RSS](https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker})")
-    news_items = get_news(ticker)
-    src_set = sorted({a.get("source", "") for a in news_items if a.get("source")})
-    if src_set:
-        st.caption(f"News sources this session: {', '.join(src_set)}")
-
-    st.markdown("### Macro")
-    sector_series_src = SECTOR_FRED_SERIES.get(fin["sector"], DEFAULT_FRED_SERIES)
-    if fred_key:
-        for sid, label in sector_series_src:
-            st.markdown(f"- [{label}](https://fred.stlouisfed.org/series/{sid})")
-    else:
-        st.caption("FRED API not connected.")
-        for sid, label in sector_series_src:
-            st.caption(f"- {label} ({sid})")
-
-    st.markdown("### Peers")
-    st.markdown("Peers auto-discovered from: yfinance sector data, SEC EDGAR, and sector fallback tables.")
-    if fmp_key:
-        st.markdown("- [FMP Stock Peers API](https://site.financialmodelingprep.com/developer/docs#stock-peers) (connected)")
-
-    st.markdown("### Reference APIs")
-    st.markdown("- [Wikipedia REST API](https://en.wikipedia.org/api/rest_v1/)")
-    st.markdown("- [Wikipedia Action API](https://en.wikipedia.org/w/api.php)")
-    st.markdown("- [SEC EDGAR Company Tickers](https://www.sec.gov/files/company_tickers.json)")
-    st.markdown("- [SEC EDGAR EFTS](https://efts.sec.gov/LATEST/search-index)")
-
-    st.divider()
-    st.caption("All data is fetched live from public, free APIs.")
+                        st.line_chart(df, use_container_width=True)
+                        st.caption(f"[View on FRED](https://fred.stlouisfed.org/series/{sid})")
+                    else:
+                        st.warning(f"No data for {label}")
