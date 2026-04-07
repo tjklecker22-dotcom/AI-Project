@@ -1474,6 +1474,11 @@ def _render_historical_chart(ticker, metric_key, label):
     """
     Render a Plotly chart for a historical metric within an expander.
     UPGRADED: Adds linear regression trendline and rolling Z-score overlay.
+    
+    ⚠️ CRITICAL: This function MUST use a unique key for st.plotly_chart() to avoid
+    StreamlitDuplicateElementId errors when called multiple times. DO NOT REMOVE the
+    key parameter when updating this code. The key uses session_state counter to ensure
+    uniqueness across all chart renders in the app.
     """
     with st.expander(f"📈 {label} — Historical Trend"):
         df = _get_historical_series(ticker, metric_key)
@@ -1600,7 +1605,10 @@ def _render_historical_chart(ticker, metric_key, label):
                     bgcolor='rgba(0,0,0,0)',
                 ),
             )
-            st.plotly_chart(fig, use_container_width=True)
+            # ⚠️ CRITICAL: Unique key required to prevent StreamlitDuplicateElementId errors
+            st.session_state["_plotly_key_seq"] += 1
+            _chart_key = f"hist_{str(ticker).upper()}_{metric_key}_{label}_{st.session_state['_plotly_key_seq']}".replace(" ", "_")
+            st.plotly_chart(fig, use_container_width=True, key=_chart_key)
             st.caption(f"Source: yfinance | {ticker} | Dashed line = linear trendline | Triangles = |Z| > 2σ")
         else:
             st.caption(f"No historical data available for {label}.")
