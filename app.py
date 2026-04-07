@@ -37,6 +37,10 @@ from urllib.parse import quote_plus
 
 st.set_page_config(layout="wide", page_icon="📊", page_title="Equity Research Dashboard")
 
+# Initialize session state counter for unique Plotly chart keys
+if "_plotly_key_seq" not in st.session_state:
+    st.session_state["_plotly_key_seq"] = 0
+
 # ═══════════════════════════════════════════════════════════════════════
 # CSS — Koyfin/Bloomberg Terminal Dark Theme
 # ═══════════════════════════════════════════════════════════════════════
