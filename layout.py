@@ -18,6 +18,9 @@ def build_layout() -> html.Div:
                 id="page-loading",
                 type="circle",
                 color="#C87122",
+                # Ensure the loading overlay never overlaps the sticky header
+                overlay_style={"zIndex": 500},
+                style={"zIndex": 500},
                 children=html.Div(id="page-content"),
             ),
         ]),

@@ -335,15 +335,35 @@ body, .dash-application {
 ._dash-loading { background: var(--bg-base) !important; }
 .dash-spinner { border-color: var(--narwhal-orange) !important; border-top-color: transparent !important; }
 
-/* Prevent loading overlay from blocking header interactions (ticker input) */
+/* ── Loading overlay: must never overlap the sticky header ── */
+/* All Dash-generated loading overlay and spinner wrappers */
 ._dash-loading-callback,
-._dash-loading {
+._dash-loading,
+.dash-loading,
+.dash-spinner-container,
+[data-dash-is-loading],
+#page-loading {
+  z-index: 500 !important;
+  /* Allow clicks to pass through the invisible overlay */
+  pointer-events: none !important;
+}
+/* Re-enable pointer events on the actual spinner so it renders correctly */
+._dash-loading-callback > *,
+.dash-spinner {
   pointer-events: none !important;
 }
 
-/* Keep header above any loading UI */
+/* Keep header well above any loading UI */
 #narwhal-header {
-  z-index: 2000;
+  z-index: 2000 !important;
+  position: sticky !important;
+}
+/* Ensure ticker input and analyze button are always interactive */
+#narwhal-header input#ticker-input,
+#narwhal-header .search-btn {
+  position: relative;
+  z-index: 2100;
+  pointer-events: auto !important;
 }
 
 /* ── Scrollbar ── */
