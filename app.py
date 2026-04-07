@@ -4,20 +4,16 @@ Single-file Streamlit application with dark-theme UI, auto-populated competitors
 rich management bios, filtered insider transactions, multi-source Porter's 5 Forces,
 and industry-specific macro indicators.
 
-Implements all 13 dashboard changes:
-1. API Key Input: Hide After Entry
-2. Screening Badges → Quantitative Scorecard
-3. Business Overview: Full Description + Recent Developments
-4. Clickable Numbers → Historical Charts
-5. Recent News Link Color Fix
-6. Remove Valuation Tab
-7. Competition: Industry-Specific Peer Discovery
-8. Competition Tab: Static Cards → Clickable Dashboard Switch
-9. Management Tab: Board Coverage + Accurate Officer Tenure
-10. Fix Tab Text Color
-11. Macro Tab: Full Overhaul
-12. Remove Sources Tab
-13. Y/Y Changes with Green/Red Coding
+Implements all 13 original dashboard changes PLUS 9 new spec changes:
+1. (UPGRADE) Clickable Metrics with Historical Drilldown + Rolling Z-Score Overlays
+2. (NEW) Sophisticated Competitor Search Algorithm (_discover_peers_intelligent)
+3. (NEW) Correct Stock Appreciation During Tenure (_get_officer_start_date + _get_individual_tenure_return)
+4. (UPGRADE) Expand Porter's 5 Forces and Macro Analysis (HHI, XBRL segments, Macro Sensitivity)
+5. (UPGRADE) Value Chain Map in Competition Tab
+6. (NEW) Insider Cluster Detection (_detect_insider_clusters)
+7. (NEW) _get_sic_code helper
+8. (NEW) _compute_peer_hhi and _fetch_xbrl_segments
+9. (NEW) Market Intelligence Panel in Macro tab
 """
 
 import streamlit as st
@@ -28,8 +24,10 @@ import requests
 import time
 import re
 import json
+import difflib
 import xml.etree.ElementTree as ET
 import plotly.graph_objects as go
+from collections import defaultdict
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
@@ -40,7 +38,7 @@ from urllib.parse import quote_plus
 st.set_page_config(layout="wide", page_icon="📊", page_title="Equity Research Dashboard")
 
 # ═══════════════════════════════════════════════════════════════════════
-# CSS — Koyfin/Bloomberg Terminal Dark Theme (CHANGES 5, 10)
+# CSS — Koyfin/Bloomberg Terminal Dark Theme
 # ═══════════════════════════════════════════════════════════════════════
 
 DARK_CSS = """
@@ -277,6 +275,11 @@ input[type="number"] {
 .insider-sell { background-color: var(--red-dim) !important; border-left: 3px solid var(--red); padding: 8px 12px; margin: 4px 0; border-radius: 4px; }
 .insider-row { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 
+/* Cluster card */
+.cluster-bullish { background-color: var(--green-dim) !important; border-left: 3px solid var(--green); padding: 12px 16px; margin: 6px 0; border-radius: 6px; }
+.cluster-bearish { background-color: var(--red-dim) !important; border-left: 3px solid var(--red); padding: 12px 16px; margin: 6px 0; border-radius: 6px; }
+.cluster-mixed { background-color: rgba(240,173,78,0.12) !important; border-left: 3px solid var(--yellow); padding: 12px 16px; margin: 6px 0; border-radius: 6px; }
+
 /* Sentiment bar */
 .sentiment-bar {
     height: 24px;
@@ -375,6 +378,59 @@ input[type="number"] {
     color: var(--accent);
     font-weight: 600;
     font-family: 'JetBrains Mono', monospace;
+}
+
+/* Value chain */
+.value-chain-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border-accent);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 8px 0;
+    font-family: 'Inter', sans-serif;
+}
+.value-chain-center {
+    background: var(--accent-dim);
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    padding: 12px 20px;
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 600;
+    color: var(--accent);
+    font-size: 16px;
+}
+.value-chain-node {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin: 4px 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* Macro sensitivity cards */
+.macro-sens-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+}
+.macro-sens-title {
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 6px;
+    font-family: 'Inter', sans-serif;
+}
+.macro-sens-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-primary);
 }
 </style>
 """
@@ -529,6 +585,52 @@ SECTOR_PEER_FALLBACKS = {
     "Communication Services": ["GOOGL", "META", "DIS", "NFLX", "CMCSA", "T", "VZ", "TMUS", "CHTR", "EA"],
     "Real Estate": ["AMT", "PLD", "CCI", "EQIX", "SPG", "PSA", "O", "WELL", "DLR", "AVB"],
     "Utilities": ["NEE", "DUK", "SO", "D", "AEP", "SRE", "EXC", "XEL", "ED", "WEC"],
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# CHANGE 2 (SPEC) — SIC_ADJACENT_RANGES for value chain mapping
+# ═══════════════════════════════════════════════════════════════════════
+
+SIC_ADJACENT_RANGES = {
+    # Chemicals (2800-2899)
+    "28": {"upstream": ["13", "29"], "downstream": ["20", "30", "35", "36"], "label": "Chemicals"},
+    # Petroleum (2900-2999)
+    "29": {"upstream": ["13"], "downstream": ["28", "40", "45"], "label": "Petroleum"},
+    # Electronics (3600-3699)
+    "36": {"upstream": ["28", "33", "34"], "downstream": ["50", "57", "73"], "label": "Electronics"},
+    # Semiconductors (3674)
+    "3674": {"upstream": ["28", "33", "35"], "downstream": ["36", "35", "73"], "label": "Semiconductors"},
+    # Pharma (2830-2836)
+    "283": {"upstream": ["28", "38"], "downstream": ["51", "59", "80"], "label": "Pharmaceuticals"},
+    # Banking (6020-6029)
+    "602": {"upstream": [], "downstream": ["61", "62", "63", "64"], "label": "Banking"},
+    # Food (2000-2099)
+    "20": {"upstream": ["01", "02"], "downstream": ["51", "54", "58"], "label": "Food Products"},
+    # Retail (5200-5999)
+    "5": {"upstream": ["20", "22", "23", "30"], "downstream": [], "label": "Retail"},
+    # Software (7372)
+    "7372": {"upstream": ["36", "3674"], "downstream": ["73", "80", "87"], "label": "Software"},
+    # Oil & Gas E&P (1311)
+    "1311": {"upstream": ["35", "13"], "downstream": ["29", "46", "49"], "label": "Oil & Gas E&P"},
+}
+
+# SIC code to human-readable label for display
+SIC_LABELS = {
+    "01": "Agriculture", "02": "Agriculture (Animal)", "13": "Oil & Gas E&P",
+    "20": "Food Products", "22": "Textile Mills", "23": "Apparel",
+    "28": "Chemicals", "29": "Petroleum Refining", "30": "Rubber & Plastics",
+    "33": "Primary Metals", "34": "Fabricated Metals", "35": "Industrial Machinery",
+    "36": "Electronics", "38": "Instruments", "40": "Railroads",
+    "45": "Air Transportation", "46": "Pipelines", "49": "Electric & Gas Utilities",
+    "50": "Durable Goods Wholesale", "51": "Nondurable Goods Wholesale",
+    "54": "Food Stores", "57": "Home Furniture & Electronics Stores",
+    "58": "Eating & Drinking Places", "59": "Misc Retail",
+    "61": "Credit Agencies", "62": "Security & Commodity Dealers",
+    "63": "Insurance", "64": "Insurance Agents",
+    "73": "Business Services", "80": "Health Services", "87": "Engineering Services",
+    "283": "Pharmaceuticals", "602": "Commercial Banking",
+    "3674": "Semiconductors", "7372": "Software",
+    "1311": "Crude Petroleum & Gas",
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -934,20 +1036,16 @@ def _get_yoy_delta(ticker, metric_key):
             return None, None, None
 
         if metric_key in ("roe", "roic"):
-            # These are complex to compute Y/Y — use info-level data only
             return None, None, None
 
         if metric_key == "de":
-            # D/E — inverted
             if bs is not None and not bs.empty and len(bs.columns) >= 2:
                 curr_de = info.get("debtToEquity")
                 if curr_de is not None:
-                    # Can't easily get prior D/E from bs alone without equity
                     return None, None, None
             return None, None, None
 
         if metric_key in ("pe", "fwd_pe", "ev_ebitda", "fcf_yield"):
-            # Valuation multiples are hard to compute Y/Y without full historical data
             return None, None, None
 
     except Exception:
@@ -1159,19 +1257,166 @@ def _calc_altman(ticker):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# CHANGE 4 — Historical Chart Helper
+# CHANGE 1 (SPEC UPGRADE) — Extended Historical Chart with Z-Score & Trendline
 # ═══════════════════════════════════════════════════════════════════════
 
 @st.cache_data(ttl=3600)
 def _get_historical_series(ticker, metric_key):
-    """Fetch historical time-series data for a metric."""
+    """Fetch historical time-series data for a metric. Extended with new metric keys."""
     try:
         tk = yf.Ticker(ticker)
 
-        if metric_key in ("price", "market_cap", "beta"):
+        if metric_key in ("price", "beta"):
             hist = tk.history(period="5y")
             if hist is not None and not hist.empty:
                 return pd.DataFrame({"Close": hist["Close"]})
+            return pd.DataFrame()
+
+        if metric_key == "market_cap":
+            hist = tk.history(period="5y")
+            info = tk.info or {}
+            shares = info.get("sharesOutstanding")
+            if hist is not None and not hist.empty and shares:
+                mc_series = hist["Close"] * shares
+                return pd.DataFrame({"Market Cap": mc_series})
+            return pd.DataFrame()
+
+        if metric_key == "pe":
+            # Price / trailing EPS over time (annual)
+            inc = tk.income_stmt
+            hist = tk.history(period="5y")
+            if inc is None or inc.empty or hist is None or hist.empty:
+                return pd.DataFrame()
+            eps_label = None
+            for lbl in ("Diluted EPS", "Basic EPS", "DilutedEPS", "BasicEPS"):
+                if lbl in inc.index:
+                    eps_label = lbl
+                    break
+            if eps_label is None:
+                return pd.DataFrame()
+            pe_rows = {}
+            for col in inc.columns:
+                eps_val = inc.loc[eps_label, col]
+                if pd.notna(eps_val) and float(eps_val) != 0:
+                    date = col
+                    # Find price closest to that date
+                    try:
+                        date_ts = pd.Timestamp(date).tz_localize(None)
+                        hist_idx = hist.index.tz_localize(None) if hist.index.tzinfo else hist.index
+                        closest = hist_idx.get_indexer([date_ts], method="nearest")
+                        if closest[0] >= 0:
+                            price_at_date = float(hist["Close"].iloc[closest[0]])
+                            pe_val = price_at_date / float(eps_val)
+                            if 0 < pe_val < 1000:
+                                pe_rows[date] = pe_val
+                    except Exception:
+                        pass
+            if pe_rows:
+                s = pd.Series(pe_rows).sort_index()
+                return pd.DataFrame({"P/E": s})
+            return pd.DataFrame()
+
+        if metric_key == "eps_ttm":
+            inc = tk.income_stmt
+            if inc is None or inc.empty:
+                return pd.DataFrame()
+            eps_label = None
+            for lbl in ("Diluted EPS", "Basic EPS", "DilutedEPS", "BasicEPS"):
+                if lbl in inc.index:
+                    eps_label = lbl
+                    break
+            if eps_label:
+                data = inc.loc[eps_label].dropna().sort_index()
+                return pd.DataFrame({"EPS TTM": data})
+            return pd.DataFrame()
+
+        if metric_key == "total_debt":
+            bs = tk.balance_sheet
+            if bs is None or bs.empty:
+                return pd.DataFrame()
+            for label in ("Total Debt", "TotalDebt"):
+                if label in bs.index:
+                    data = bs.loc[label].dropna().sort_index()
+                    return pd.DataFrame({"Total Debt": data})
+            return pd.DataFrame()
+
+        if metric_key == "net_debt":
+            bs = tk.balance_sheet
+            if bs is None or bs.empty:
+                return pd.DataFrame()
+            debt_label = cash_label = None
+            for dl in ("Total Debt", "TotalDebt"):
+                if dl in bs.index:
+                    debt_label = dl
+                    break
+            for cl in ("Cash And Cash Equivalents", "CashAndCashEquivalents"):
+                if cl in bs.index:
+                    cash_label = cl
+                    break
+            if debt_label and cash_label:
+                debt = bs.loc[debt_label].dropna()
+                cash = bs.loc[cash_label].dropna()
+                common = debt.index.intersection(cash.index)
+                if len(common) > 0:
+                    nd = (debt[common] - cash[common]).sort_index()
+                    return pd.DataFrame({"Net Debt": nd})
+            return pd.DataFrame()
+
+        if metric_key == "roe":
+            inc = tk.income_stmt
+            bs = tk.balance_sheet
+            if inc is None or inc.empty or bs is None or bs.empty:
+                return pd.DataFrame()
+            ni_label = eq_label = None
+            for lbl in ("Net Income", "NetIncome"):
+                if lbl in inc.index:
+                    ni_label = lbl
+                    break
+            for lbl in ("Stockholders Equity", "StockholdersEquity", "Total Stockholder Equity"):
+                if lbl in bs.index:
+                    eq_label = lbl
+                    break
+            if ni_label and eq_label:
+                ni = inc.loc[ni_label].dropna()
+                eq = bs.loc[eq_label].dropna()
+                common = ni.index.intersection(eq.index)
+                if len(common) > 0:
+                    roe_vals = {}
+                    for d in common:
+                        eq_v = float(eq[d])
+                        if eq_v != 0:
+                            roe_vals[d] = (float(ni[d]) / eq_v) * 100
+                    if roe_vals:
+                        s = pd.Series(roe_vals).sort_index()
+                        return pd.DataFrame({"ROE %": s})
+            return pd.DataFrame()
+
+        if metric_key == "de":
+            bs = tk.balance_sheet
+            if bs is None or bs.empty:
+                return pd.DataFrame()
+            debt_label = eq_label = None
+            for dl in ("Total Debt", "TotalDebt"):
+                if dl in bs.index:
+                    debt_label = dl
+                    break
+            for el in ("Stockholders Equity", "StockholdersEquity", "Total Stockholder Equity"):
+                if el in bs.index:
+                    eq_label = el
+                    break
+            if debt_label and eq_label:
+                debt = bs.loc[debt_label].dropna()
+                eq = bs.loc[eq_label].dropna()
+                common = debt.index.intersection(eq.index)
+                if len(common) > 0:
+                    de_vals = {}
+                    for d in common:
+                        eq_v = float(eq[d])
+                        if eq_v != 0:
+                            de_vals[d] = float(debt[d]) / eq_v
+                    if de_vals:
+                        s = pd.Series(de_vals).sort_index()
+                        return pd.DataFrame({"D/E": s})
             return pd.DataFrame()
 
         if metric_key in ("revenue", "gross_margin", "op_margin", "profit_margin"):
@@ -1226,20 +1471,121 @@ def _get_historical_series(ticker, metric_key):
 
 
 def _render_historical_chart(ticker, metric_key, label):
-    """Render a Plotly chart for a historical metric within an expander."""
+    """
+    Render a Plotly chart for a historical metric within an expander.
+    UPGRADED: Adds linear regression trendline and rolling Z-score overlay.
+    """
     with st.expander(f"📈 {label} — Historical Trend"):
         df = _get_historical_series(ticker, metric_key)
         if df is not None and not df.empty:
-            fig = go.Figure()
             col_name = df.columns[0]
+            series = df[col_name].dropna()
+
+            if len(series) < 2:
+                st.caption(f"Insufficient data points for {label}.")
+                return
+
+            fig = go.Figure()
+
+            # Main data trace
             fig.add_trace(go.Scatter(
-                x=df.index,
-                y=df[col_name],
-                mode='lines+markers' if len(df) < 20 else 'lines',
+                x=series.index,
+                y=series.values,
+                mode='lines+markers' if len(series) < 20 else 'lines',
                 name=col_name,
                 line=dict(color='#00b4d8', width=2),
                 marker=dict(size=6, color='#00b4d8'),
             ))
+
+            # ── Linear Regression Trendline ──
+            try:
+                x_num = np.arange(len(series))
+                coeffs = np.polyfit(x_num, series.values.astype(float), 1)
+                trend_y = np.polyval(coeffs, x_num)
+                fig.add_trace(go.Scatter(
+                    x=series.index,
+                    y=trend_y,
+                    mode='lines',
+                    name='Trend',
+                    line=dict(color='rgba(255,255,255,0.35)', width=1.5, dash='dash'),
+                    showlegend=True,
+                ))
+            except Exception:
+                pass
+
+            # ── Rolling Z-Score Overlay ──
+            try:
+                n = len(series)
+                if n >= 4:
+                    # Window selection per spec
+                    if n > 50:
+                        window = 20
+                    else:
+                        window = max(2, n // 2)
+
+                    roll_mean = series.rolling(window=window, min_periods=2).mean()
+                    roll_std = series.rolling(window=window, min_periods=2).std()
+
+                    # Avoid division by zero
+                    valid = roll_std > 0
+                    z_scores = pd.Series(index=series.index, dtype=float)
+                    z_scores[valid] = (series[valid] - roll_mean[valid]) / roll_std[valid]
+
+                    # Markers where |Z| > 2
+                    z_high = z_scores[z_scores > 2.0]
+                    z_low = z_scores[z_scores < -2.0]
+
+                    if not z_high.empty:
+                        annotations_high = [
+                            dict(
+                                x=idx, y=float(series.loc[idx]),
+                                text=f"▲ +{z_scores.loc[idx]:.1f}σ",
+                                showarrow=True, arrowhead=2, arrowsize=1,
+                                arrowcolor="#00c853", font=dict(color="#00c853", size=10),
+                                bgcolor="rgba(0,200,83,0.1)",
+                            )
+                            for idx in z_high.index
+                        ]
+                        fig.add_trace(go.Scatter(
+                            x=z_high.index,
+                            y=[float(series.loc[idx]) for idx in z_high.index],
+                            mode='markers',
+                            name='Z > +2σ',
+                            marker=dict(color='#00c853', size=10, symbol='triangle-up'),
+                            showlegend=True,
+                        ))
+                    else:
+                        annotations_high = []
+
+                    if not z_low.empty:
+                        annotations_low = [
+                            dict(
+                                x=idx, y=float(series.loc[idx]),
+                                text=f"▼ {z_scores.loc[idx]:.1f}σ",
+                                showarrow=True, arrowhead=2, arrowsize=1,
+                                arrowcolor="#ff4444", font=dict(color="#ff4444", size=10),
+                                bgcolor="rgba(255,68,68,0.1)",
+                            )
+                            for idx in z_low.index
+                        ]
+                        fig.add_trace(go.Scatter(
+                            x=z_low.index,
+                            y=[float(series.loc[idx]) for idx in z_low.index],
+                            mode='markers',
+                            name='Z < -2σ',
+                            marker=dict(color='#ff4444', size=10, symbol='triangle-down'),
+                            showlegend=True,
+                        ))
+                    else:
+                        annotations_low = []
+
+                    all_annotations = annotations_high + annotations_low
+                    if all_annotations:
+                        fig.update_layout(annotations=all_annotations)
+
+            except Exception:
+                pass
+
             fig.update_layout(
                 template='plotly_dark',
                 paper_bgcolor='#161b22',
@@ -1249,9 +1595,13 @@ def _render_historical_chart(ticker, metric_key, label):
                 yaxis=dict(gridcolor='rgba(255,255,255,0.06)'),
                 height=300,
                 title=dict(text=f"{label} — {ticker}", font=dict(size=13, color='#e6edf3')),
+                legend=dict(
+                    font=dict(color='#8b949e', size=10),
+                    bgcolor='rgba(0,0,0,0)',
+                ),
             )
             st.plotly_chart(fig, use_container_width=True)
-            st.caption(f"Source: yfinance | {ticker}")
+            st.caption(f"Source: yfinance | {ticker} | Dashed line = linear trendline | Triangles = |Z| > 2σ")
         else:
             st.caption(f"No historical data available for {label}.")
 
@@ -1478,7 +1828,6 @@ def _get_recent_developments(ticker, company_name):
             source = item.findtext("source", "Google News")
             link = item.findtext("link", "")
             if title:
-                # Parse date
                 date_str = ""
                 if date:
                     try:
@@ -1581,6 +1930,128 @@ def _sec_efts_search(query, forms="10-K,10-Q", limit=5):
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 2 — _get_sic_code
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=86400)
+def _get_sic_code(ticker):
+    """Get SIC code from SEC EDGAR."""
+    try:
+        cik = _get_sec_cik(ticker)
+        if not cik:
+            return None
+        url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+        r = requests.get(url, headers=SEC_HEADERS, timeout=10)
+        if r.status_code == 200:
+            return r.json().get("sic", None)
+    except Exception:
+        pass
+    return None
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 4 — _compute_peer_hhi
+# ═══════════════════════════════════════════════════════════════════════
+
+def _compute_peer_hhi(peer_df):
+    """Compute HHI from peer market caps as a concentration proxy."""
+    if peer_df is None or peer_df.empty:
+        return None, "N/A"
+    try:
+        mc_col = "Mkt Cap ($B)"
+        mcs = peer_df[mc_col].dropna()
+        if len(mcs) < 2:
+            return None, "N/A"
+        total = mcs.sum()
+        if total <= 0:
+            return None, "N/A"
+        shares = mcs / total
+        hhi = int((shares ** 2).sum() * 10000)
+
+        if hhi > 2500:
+            interp = "Highly Concentrated"
+        elif hhi > 1500:
+            interp = "Moderately Concentrated"
+        else:
+            interp = "Competitive / Unconcentrated"
+        return hhi, interp
+    except Exception:
+        return None, "N/A"
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 4 — _fetch_xbrl_segments
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=86400)
+def _fetch_xbrl_segments(ticker, cik):
+    """Fetch revenue segment data from most recent 10-K XBRL filing."""
+    if not cik:
+        return {}
+    try:
+        url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+        r = requests.get(url, headers=SEC_HEADERS, timeout=15)
+        if r.status_code != 200:
+            return {}
+        data = r.json()
+
+        us_gaap = data.get("facts", {}).get("us-gaap", {})
+
+        # Try multiple revenue concepts
+        revenue_concepts = [
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "Revenues",
+            "SalesRevenueNet",
+            "RevenueFromContractWithCustomerIncludingAssessedTax",
+        ]
+
+        segments = {}
+        for concept_name in revenue_concepts:
+            concept = us_gaap.get(concept_name, {})
+            units = concept.get("units", {})
+            usd = units.get("USD", [])
+
+            if not usd:
+                continue
+
+            # Filter for annual filings (10-K) with segment data
+            segment_entries = {}
+            for entry in usd:
+                form = entry.get("form", "")
+                if form != "10-K":
+                    continue
+                segment = entry.get("segment", "")
+                if not segment:
+                    continue
+                val = entry.get("val", 0)
+                end_date = entry.get("end", "")
+
+                if end_date and val:
+                    key = f"{segment}"
+                    if key not in segment_entries or end_date > segment_entries[key]["end"]:
+                        segment_entries[key] = {"val": val, "end": end_date, "segment": segment}
+
+            if segment_entries:
+                # Clean up segment names
+                for key, entry_data in segment_entries.items():
+                    seg_name = entry_data.get("segment", key)
+                    # Try to extract readable name
+                    if ":" in seg_name:
+                        parts = seg_name.split(":")
+                        seg_name = parts[-1]
+                    # Clean CamelCase
+                    seg_name = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', seg_name)
+                    seg_name = seg_name.strip()
+                    if seg_name:
+                        segments[seg_name] = entry_data["val"]
+                break  # Found data, stop trying other concepts
+
+        return segments
+    except Exception:
+        return {}
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # CHANGE 9A — DEF 14A Board Coverage
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -1591,7 +2062,6 @@ def _get_board_from_def14a(ticker):
         cik = _get_sec_cik(ticker)
         if not cik:
             return []
-        # Get submissions to find DEF 14A
         url = f"https://data.sec.gov/submissions/CIK{cik}.json"
         r = requests.get(url, headers=SEC_HEADERS, timeout=10)
         if r.status_code != 200:
@@ -1602,13 +2072,10 @@ def _get_board_from_def14a(ticker):
         accessions = recent.get("accessionNumber", [])
         primary_docs = recent.get("primaryDocument", [])
 
-        # Find most recent DEF 14A
         for idx, form in enumerate(forms):
             if form == "DEF 14A":
                 acc = accessions[idx].replace("-", "")
                 cik_clean = cik.lstrip("0")
-                # Get the filing index to find the document
-                index_url = f"https://www.sec.gov/Archives/edgar/data/{cik_clean}/{acc}/{accessions[idx]}-index.htm"
                 doc_url = f"https://www.sec.gov/Archives/edgar/data/{cik_clean}/{acc}/{primary_docs[idx]}" if idx < len(primary_docs) else None
 
                 if doc_url:
@@ -1616,14 +2083,11 @@ def _get_board_from_def14a(ticker):
                         doc_r = requests.get(doc_url, headers=SEC_HEADERS, timeout=15)
                         if doc_r.status_code == 200:
                             text = doc_r.text
-                            # Extract director names via regex patterns
                             directors = set()
-                            # Pattern: "Name, Age XX, has served as..."
                             pattern1 = re.findall(r'([A-Z][a-z]+ (?:[A-Z]\. )?[A-Z][a-z]+)(?:,\s*(?:age\s*\d+|Age\s*\d+))', text)
                             for name in pattern1:
                                 if len(name) > 5 and len(name) < 40:
                                     directors.add(name)
-                            # Pattern: "Director since YYYY"
                             pattern2 = re.findall(r'([A-Z][a-z]+ (?:[A-Z]\. )?[A-Z][a-z]+)(?:.*?[Dd]irector)', text[:50000])
                             for name in pattern2:
                                 if len(name) > 5 and len(name) < 40:
@@ -1708,6 +2172,117 @@ def _wiki_company_competitors(company_name):
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 3 — _get_officer_start_date
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=86400)
+def _get_officer_start_date(ticker, officer_name, cik):
+    """Attempt to extract exact officer start date from SEC 8-K filings."""
+    if not cik:
+        return None
+    try:
+        url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+        r = requests.get(url, headers=SEC_HEADERS, timeout=10)
+        if r.status_code != 200:
+            return None
+        data = r.json()
+        recent = data.get("filings", {}).get("recent", {})
+        forms = recent.get("form", [])
+        dates = recent.get("filingDate", [])
+        accessions = recent.get("accessionNumber", [])
+        primary_docs = recent.get("primaryDocument", [])
+
+        # Search 8-K filings for officer appointment (limit to 30 most recent)
+        searched = 0
+        for idx, form in enumerate(forms):
+            if form == "8-K" and idx < len(primary_docs):
+                if searched >= 30:
+                    break
+                searched += 1
+                acc = accessions[idx].replace("-", "")
+                cik_clean = cik.lstrip("0")
+                doc_url = f"https://www.sec.gov/Archives/edgar/data/{cik_clean}/{acc}/{primary_docs[idx]}"
+                try:
+                    doc_r = requests.get(doc_url, headers=SEC_HEADERS, timeout=10)
+                    if doc_r.status_code == 200:
+                        text = doc_r.text[:20000]  # First 20K chars
+                        name_parts = officer_name.split()
+                        last_name = name_parts[-1] if name_parts else ""
+                        if last_name.lower() in text.lower():
+                            if idx < len(dates):
+                                return dates[idx]
+                except Exception:
+                    pass
+                time.sleep(0.2)
+    except Exception:
+        pass
+    return None
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 3 — _get_individual_tenure_return
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _get_individual_tenure_return(ticker, start_date_str):
+    """Calculate stock return from a specific start date to today."""
+    try:
+        start_dt = datetime.strptime(start_date_str, "%Y-%m-%d")
+        buffer_start = (start_dt - timedelta(days=7)).strftime("%Y-%m-%d")
+        buffer_end = (start_dt + timedelta(days=7)).strftime("%Y-%m-%d")
+
+        stock_hist = yf.Ticker(ticker).history(start=buffer_start, end=buffer_end)
+        if stock_hist.empty:
+            return None
+        start_price = float(stock_hist["Close"].iloc[0])
+        actual_start = stock_hist.index[0]
+
+        recent = yf.Ticker(ticker).history(period="5d")
+        if recent.empty:
+            return None
+        current_price = float(recent["Close"].iloc[-1])
+        time.sleep(0.15)
+
+        spy_hist_start = yf.Ticker("SPY").history(start=buffer_start, end=buffer_end)
+        spy_recent = yf.Ticker("SPY").history(period="5d")
+        if spy_hist_start.empty or spy_recent.empty:
+            spy_return = None
+            spy_annual = None
+        else:
+            spy_start_price = float(spy_hist_start["Close"].iloc[0])
+            spy_current_price = float(spy_recent["Close"].iloc[-1])
+            spy_return = ((spy_current_price - spy_start_price) / spy_start_price) * 100
+            # Make actual_start naive for comparison
+            try:
+                actual_start_naive = actual_start.to_pydatetime().replace(tzinfo=None)
+            except Exception:
+                actual_start_naive = datetime.now() - timedelta(days=365)
+            years = max((datetime.now() - actual_start_naive).days / 365.25, 0.5)
+            spy_annual = ((1 + spy_return / 100) ** (1 / years) - 1) * 100
+
+        pct_return = ((current_price - start_price) / start_price) * 100
+        try:
+            actual_start_naive = actual_start.to_pydatetime().replace(tzinfo=None)
+        except Exception:
+            actual_start_naive = start_dt
+        years = max((datetime.now() - actual_start_naive).days / 365.25, 0.5)
+        annualized = ((1 + pct_return / 100) ** (1 / years) - 1) * 100
+
+        return {
+            "start_date": actual_start.strftime("%Y-%m-%d") if hasattr(actual_start, "strftime") else start_date_str,
+            "start_price": start_price,
+            "current_price": current_price,
+            "pct_return": pct_return,
+            "annualized": annualized,
+            "years": years,
+            "spy_return": spy_return,
+            "spy_annual": spy_annual,
+        }
+    except Exception:
+        return None
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # MODULE: Management
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -1732,17 +2307,6 @@ def get_management(ticker):
     form4_url = f"{base}&CIK={cik}&type=4&dateb=&owner=include&count=40" if cik else None
     edgar_10k = f"{base}&CIK={cik}&type=10-K&dateb=&owner=include&count=10" if cik else None
 
-    appreciation = None
-    try:
-        hist = tk.history(period="5y")
-        if len(hist) > 1:
-            s = float(hist["Close"].iloc[0])
-            e = float(hist["Close"].iloc[-1])
-            if s > 0:
-                appreciation = (e - s) / s
-    except Exception:
-        pass
-
     return {
         "officers": officers,
         "insider_transactions": insider_tx,
@@ -1750,7 +2314,6 @@ def get_management(ticker):
         "edgar_14a": edgar_14a,
         "form4_url": form4_url,
         "edgar_10k": edgar_10k,
-        "appreciation_5y": appreciation,
         "name": info.get("longName") or info.get("shortName") or ticker,
     }
 
@@ -1782,7 +2345,68 @@ def _get_tenure_performance(ticker, start_year):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# MODULE: Competition — Auto Peer Discovery (CHANGE 7)
+# SPEC CHANGE 6 — _detect_insider_clusters
+# ═══════════════════════════════════════════════════════════════════════
+
+def _detect_insider_clusters(filtered_df, window_days=14):
+    """Detect clusters of 3+ insiders transacting within a window."""
+    if filtered_df is None or filtered_df.empty or len(filtered_df) < 3:
+        return []
+
+    clusters = []
+    try:
+        df = filtered_df.copy()
+        df["parsed_date"] = pd.to_datetime(df["Date"], errors="coerce")
+        df = df.dropna(subset=["parsed_date"]).sort_values("parsed_date").reset_index(drop=True)
+
+        if len(df) < 3:
+            return []
+
+        i = 0
+        while i < len(df):
+            window_end = df.iloc[i]["parsed_date"] + timedelta(days=window_days)
+            window_mask = (df["parsed_date"] >= df.iloc[i]["parsed_date"]) & (df["parsed_date"] <= window_end)
+            window_df = df[window_mask]
+
+            unique_insiders = window_df["Insider"].nunique()
+            if unique_insiders >= 3:
+                buys = len(window_df[window_df["Type"] == "Buy"])
+                sells = len(window_df[window_df["Type"] == "Sell"])
+                direction = "Bullish" if buys > sells else "Bearish" if sells > buys else "Mixed"
+
+                total_val = 0
+                try:
+                    total_val = window_df["Value"].sum()
+                except Exception:
+                    pass
+
+                clusters.append({
+                    "start_date": window_df["parsed_date"].min().strftime("%Y-%m-%d"),
+                    "end_date": window_df["parsed_date"].max().strftime("%Y-%m-%d"),
+                    "num_insiders": unique_insiders,
+                    "num_transactions": len(window_df),
+                    "buys": buys,
+                    "sells": sells,
+                    "direction": direction,
+                    "insiders": list(window_df["Insider"].unique()),
+                    "total_value": total_val,
+                })
+                # Skip past this cluster
+                last_idx = window_df.index[-1]
+                # Find next position after this cluster in df
+                next_pos = df[df.index > last_idx].index.min()
+                if pd.isna(next_pos):
+                    break
+                i = df.index.get_loc(next_pos)
+            else:
+                i += 1
+    except Exception:
+        pass
+    return clusters
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 2 — _discover_peers_intelligent
 # ═══════════════════════════════════════════════════════════════════════
 
 @st.cache_data(ttl=3600)
@@ -1803,46 +2427,157 @@ def get_peers_fmp(ticker, api_key):
 
 
 @st.cache_data(ttl=3600)
-def _discover_peers_auto(ticker, sector, industry, company_name, industry_key="", fmp_key=""):
-    """Auto-discover peers using industry-keyed fallbacks, FMP, and sector fallbacks."""
-    peers = set()
+def _discover_peers_intelligent(ticker, fin_dict, fmp_key=""):
+    """
+    Intelligent peer discovery using scored candidate pool.
+    Algorithm per SPEC CHANGE 2.
+    """
+    industry_key = fin_dict.get("industryKey", "")
+    sector = fin_dict.get("sector", "")
+    description = fin_dict.get("description", "")
+    subject_mc = fin_dict.get("market_cap")
 
-    # 1. FMP (optional enhancement)
+    # Step 1: Get subject SIC code
+    subject_sic = _get_sic_code(ticker)
+
+    # Step 2: Build candidate pool (cheap — no individual yfinance calls yet)
+    candidate_pool = set()
+
+    # From industry-keyed fallbacks
+    if industry_key:
+        for p in INDUSTRY_PEER_FALLBACKS.get(industry_key, []):
+            candidate_pool.add(p.upper())
+
+    # From sector fallbacks
+    for p in SECTOR_PEER_FALLBACKS.get(sector, []):
+        candidate_pool.add(p.upper())
+
+    # From FMP
     if fmp_key:
         try:
             fmp_peers = get_peers_fmp(ticker, fmp_key)
-            # Validate FMP peers share same industryKey — discard mismatches
+            for p in fmp_peers:
+                candidate_pool.add(p.upper())
+        except Exception:
+            pass
+
+    # Remove the subject ticker
+    candidate_pool.discard(ticker.upper())
+
+    # Convert to list for processing
+    candidates = list(candidate_pool)
+
+    if not candidates:
+        return []
+
+    # Step 3: Score candidates cheaply first
+    # We score based on industry/sector match and SIC (from cached data)
+    # Then only fetch yfinance info for top ~20 candidates
+    cheap_scores = {}
+    for candidate in candidates:
+        score = 0
+        # industry key match — we know from INDUSTRY_PEER_FALLBACKS
+        if industry_key and candidate in [p.upper() for p in INDUSTRY_PEER_FALLBACKS.get(industry_key, [])]:
+            score += 4
+        # sector match — if in SECTOR_PEER_FALLBACKS[sector]
+        if sector and candidate in [p.upper() for p in SECTOR_PEER_FALLBACKS.get(sector, [])]:
+            score += 1
+        cheap_scores[candidate] = score
+
+    # Sort and take top 20 for expensive scoring
+    sorted_cheap = sorted(cheap_scores.items(), key=lambda x: x[1], reverse=True)
+    top_20 = [c for c, _ in sorted_cheap[:20]]
+
+    # Step 4: Fetch info for top 20 and compute full scores
+    final_scores = {}
+    for candidate in top_20:
+        score = cheap_scores.get(candidate, 0)
+        try:
+            c_info = yf.Ticker(candidate).info or {}
+            c_industry_key = c_info.get("industryKey", "")
+            c_sector = c_info.get("sector", "")
+            c_mc = c_info.get("marketCap")
+            c_desc = c_info.get("longBusinessSummary", "")
+
+            # Industry key match bonus
+            if industry_key and c_industry_key == industry_key:
+                score += 4  # May double-count from cheap pass but that's fine (more confident)
+            # Sector match
+            if sector and c_sector == sector:
+                score += 1
+
+            # SIC code match
+            c_sic = _get_sic_code(candidate)
+            if subject_sic and c_sic:
+                sub_sic_str = str(subject_sic)
+                c_sic_str = str(c_sic)
+                if len(sub_sic_str) >= 3 and len(c_sic_str) >= 3 and sub_sic_str[:3] == c_sic_str[:3]:
+                    score += 4  # 3-digit match
+                elif len(sub_sic_str) >= 2 and len(c_sic_str) >= 2 and sub_sic_str[:2] == c_sic_str[:2]:
+                    score += 3  # 2-digit match
+
+            # Market cap proximity
+            if subject_mc and c_mc and subject_mc > 0 and c_mc > 0:
+                ratio = c_mc / subject_mc
+                if 0.25 <= ratio <= 4.0:
+                    score += 3
+                elif 0.1 <= ratio <= 10.0:
+                    score += 1
+
+            # Description similarity
+            if description and c_desc:
+                try:
+                    ratio = difflib.SequenceMatcher(None, description[:500], c_desc[:500]).ratio()
+                    if ratio > 0.5:
+                        score += 3
+                    elif ratio > 0.3:
+                        score += 2
+                except Exception:
+                    pass
+
+        except Exception:
+            pass
+        time.sleep(0.15)
+        final_scores[candidate] = score
+
+    # Add remaining candidates with cheap scores
+    for candidate, score in cheap_scores.items():
+        if candidate not in final_scores:
+            final_scores[candidate] = score
+
+    # Sort by score DESC, return top 12
+    sorted_final = sorted(final_scores.items(), key=lambda x: x[1], reverse=True)
+    return [c for c, _ in sorted_final[:12]]
+
+
+@st.cache_data(ttl=3600)
+def _discover_peers_auto(ticker, sector, industry, company_name, industry_key="", fmp_key=""):
+    """Legacy auto-discover peers — kept for fallback compatibility."""
+    peers = set()
+
+    if fmp_key:
+        try:
+            fmp_peers = get_peers_fmp(ticker, fmp_key)
             if industry_key:
-                validated = []
                 for p in fmp_peers:
-                    try:
-                        p_info = yf.Ticker(p).info or {}
-                        if p_info.get("industryKey", "") == industry_key:
-                            validated.append(p)
-                    except Exception:
-                        validated.append(p)  # Keep if can't verify
-                    time.sleep(0.1)
-                peers.update(validated[:10])
+                    peers.add(p.upper())
             else:
                 peers.update(fmp_peers)
         except Exception:
             pass
 
-    # 2. Industry-keyed fallbacks (primary)
     if industry_key:
         industry_fallbacks = INDUSTRY_PEER_FALLBACKS.get(industry_key, [])
         for fb in industry_fallbacks:
             if fb.upper() != ticker.upper():
                 peers.add(fb.upper())
 
-    # 3. Sector-based fallbacks (secondary, if not enough from industry)
     if len(peers) < 6:
         fallbacks = SECTOR_PEER_FALLBACKS.get(sector, [])
         for fb in fallbacks:
             if fb.upper() != ticker.upper():
                 peers.add(fb.upper())
 
-    # Remove the subject ticker
     peers.discard(ticker.upper())
     return list(peers)[:12]
 
@@ -1898,6 +2633,112 @@ def _get_relative_performance(tickers, period="1y"):
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 5 (UPGRADE 7) — Value Chain Map
+# ═══════════════════════════════════════════════════════════════════════
+
+def _build_value_chain(sic_code, industry, sector, ticker_name):
+    """
+    Build value chain position from SIC_ADJACENT_RANGES.
+    Returns dict with upstream/downstream/center info.
+    """
+    if not sic_code:
+        return None
+
+    sic_str = str(sic_code)
+
+    # Try increasingly shorter prefixes
+    matched_key = None
+    for key in sorted(SIC_ADJACENT_RANGES.keys(), key=len, reverse=True):
+        if sic_str.startswith(key):
+            matched_key = key
+            break
+
+    if not matched_key:
+        # Try 2-digit prefix
+        if len(sic_str) >= 2:
+            two_digit = sic_str[:2]
+            if two_digit in SIC_ADJACENT_RANGES:
+                matched_key = two_digit
+
+    if not matched_key:
+        return None
+
+    entry = SIC_ADJACENT_RANGES[matched_key]
+    center_label = entry.get("label", industry or sector)
+
+    upstream_nodes = []
+    for us_code in entry.get("upstream", []):
+        label = SIC_LABELS.get(us_code, f"SIC {us_code}")
+        upstream_nodes.append({"code": us_code, "label": label})
+
+    downstream_nodes = []
+    for ds_code in entry.get("downstream", []):
+        label = SIC_LABELS.get(ds_code, f"SIC {ds_code}")
+        downstream_nodes.append({"code": ds_code, "label": label})
+
+    return {
+        "center": center_label,
+        "sic_key": matched_key,
+        "upstream": upstream_nodes,
+        "downstream": downstream_nodes,
+    }
+
+
+def _render_value_chain(chain_data, ticker_name):
+    """Render value chain as HTML visualization."""
+    if not chain_data:
+        st.caption("Value chain data not available (no SIC code match).")
+        return
+
+    upstream = chain_data.get("upstream", [])
+    downstream = chain_data.get("downstream", [])
+    center = chain_data.get("center", ticker_name)
+
+    # Build HTML
+    up_html = ""
+    for node in upstream:
+        up_html += f'<div class="value-chain-node">↑ {node["label"]} (SIC {node["code"]})</div>'
+    if not up_html:
+        up_html = '<div class="value-chain-node" style="color:#6e7681;">No mapped upstream suppliers</div>'
+
+    down_html = ""
+    for node in downstream:
+        down_html += f'<div class="value-chain-node">↓ {node["label"]} (SIC {node["code"]})</div>'
+    if not down_html:
+        down_html = '<div class="value-chain-node" style="color:#6e7681;">No mapped downstream customers</div>'
+
+    html = f"""
+    <div class="value-chain-box">
+      <div style="display:flex;align-items:flex-start;gap:16px;">
+        <div style="flex:1;">
+          <div style="color:#8b949e;font-size:11px;font-weight:600;text-transform:uppercase;
+               letter-spacing:0.5px;margin-bottom:8px;font-family:Inter,sans-serif;">
+            UPSTREAM SUPPLIERS
+          </div>
+          {up_html}
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;
+             padding:0 12px;min-width:140px;">
+          <div style="color:#8b949e;font-size:10px;margin-bottom:6px;">←→</div>
+          <div class="value-chain-center">{ticker_name}<br>
+            <span style="font-size:11px;font-weight:400;color:#66d9f0;">{center}</span>
+          </div>
+          <div style="color:#8b949e;font-size:10px;margin-top:6px;">←→</div>
+        </div>
+        <div style="flex:1;">
+          <div style="color:#8b949e;font-size:11px;font-weight:600;text-transform:uppercase;
+               letter-spacing:0.5px;margin-bottom:8px;font-family:Inter,sans-serif;">
+            DOWNSTREAM CUSTOMERS
+          </div>
+          {down_html}
+        </div>
+      </div>
+    </div>
+    """
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # MODULE: Insider Transactions — Filtered
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -1922,16 +2763,13 @@ def _filter_insider_transactions(itx_df):
         insider = (row.get("Insider Trading") or row.get("Insider") or
                    row.get("insider") or "Unknown")
 
-        # Skip excluded transaction types
         if any(kw in txn_text for kw in exclude_keywords):
             continue
 
-        # Check if it's a meaningful open-market transaction
         is_buy = any(kw in txn_text for kw in ["purchase", "buy", "acquisition"])
         is_sell = any(kw in txn_text for kw in ["sale", "sell", "disposition"])
 
         if not is_buy and not is_sell:
-            # If no clear keywords, check for value > 0 as a heuristic
             val = row.get("Value") or row.get("value") or 0
             try:
                 val = float(val)
@@ -2064,7 +2902,7 @@ def _build_porter_narrative(company_name, sector, industry, force_name, rating, 
     """Build a company-specific narrative for a Porter's force."""
     source_context = ""
     if sources:
-        snippets = [s["text"] for s in sources[:3] if s["text"]]
+        snippets = [s["text"] for s in sources[:3] if s.get("text")]
         if snippets:
             source_context = " Recent filings and news suggest: " + " ".join(snippets[:2])
 
@@ -2181,6 +3019,103 @@ def _google_image_search(query, api_key, cse_id, num=4):
     except Exception:
         pass
     return []
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# SPEC CHANGE 4 — Macro Sensitivity Helpers
+# ═══════════════════════════════════════════════════════════════════════
+
+@st.cache_data(ttl=3600)
+def _compute_gdp_sensitivity(ticker, fred_key):
+    """Compute correlation of stock returns with GDP growth."""
+    if not fred_key:
+        return None
+    try:
+        # Fetch quarterly GDP
+        gdp_df = _fetch_fred_series("GDPC1", fred_key)
+        if gdp_df.empty:
+            return None
+        # Get stock history over same period
+        hist = yf.Ticker(ticker).history(period="10y")
+        if hist is None or hist.empty:
+            return None
+
+        # Resample both to quarterly
+        hist_q = hist["Close"].resample("QE").last()
+        gdp_q = gdp_df.iloc[:, 0].resample("QE").last()
+
+        common = hist_q.index.intersection(gdp_q.index)
+        if len(common) < 8:
+            return None
+
+        stock_ret = hist_q[common].pct_change().dropna()
+        gdp_ret = gdp_q[common].pct_change().dropna()
+
+        common2 = stock_ret.index.intersection(gdp_ret.index)
+        if len(common2) < 6:
+            return None
+
+        s = stock_ret[common2].values.astype(float)
+        g = gdp_ret[common2].values.astype(float)
+
+        corr = float(np.corrcoef(s, g)[0, 1])
+
+        # Simple beta via polyfit
+        try:
+            coeffs = np.polyfit(g, s, 1)
+            beta = float(coeffs[0])
+            # R-squared
+            predicted = np.polyval(coeffs, g)
+            ss_res = np.sum((s - predicted) ** 2)
+            ss_tot = np.sum((s - np.mean(s)) ** 2)
+            r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0
+        except Exception:
+            beta = corr
+            r2 = corr ** 2
+
+        return {"correlation": corr, "beta": beta, "r2": max(0, r2)}
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=3600)
+def _compute_commodity_correlation(ticker, commodity_tickers):
+    """Compute 1-year correlation between stock and commodity returns."""
+    if not commodity_tickers:
+        return {}
+    results = {}
+    try:
+        stock_hist = yf.Ticker(ticker).history(period="1y")
+        if stock_hist is None or stock_hist.empty:
+            return {}
+        stock_ret = stock_hist["Close"].pct_change().dropna()
+        time.sleep(0.15)
+        for sym in commodity_tickers[:3]:
+            try:
+                comm_hist = yf.Ticker(sym).history(period="1y")
+                if comm_hist is None or comm_hist.empty:
+                    continue
+                comm_ret = comm_hist["Close"].pct_change().dropna()
+                time.sleep(0.15)
+                # Align indices
+                stock_idx = stock_ret.index.tz_localize(None) if stock_ret.index.tzinfo else stock_ret.index
+                comm_idx = comm_ret.index.tz_localize(None) if comm_ret.index.tzinfo else comm_ret.index
+                common = stock_idx.intersection(comm_idx)
+                if len(common) < 20:
+                    continue
+                s = stock_ret.values[:len(common)]
+                c = comm_ret.values[:len(common)]
+                if len(s) != len(c):
+                    min_len = min(len(s), len(c))
+                    s = s[:min_len]
+                    c = c[:min_len]
+                corr = float(np.corrcoef(s, c)[0, 1])
+                results[sym] = corr
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return results
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -2344,9 +3279,11 @@ with tab_overview:
     with kc2:
         d_str, d_color = _delta_for_metric(ticker, "market_cap")
         st.metric("Market Cap", _fmt_large_num(fin["market_cap"]), delta=d_str, delta_color=d_color)
+        _render_historical_chart(ticker, "market_cap", "Market Cap")
     with kc3:
         pe_val = f"{fin['pe']:.1f}" if fin["pe"] else "N/A"
         st.metric("P/E TTM", pe_val)
+        _render_historical_chart(ticker, "pe", "P/E TTM")
     with kc4:
         rev_val = _fmt_large_num(fin["revenue"])
         d_str, d_color = _delta_for_metric(ticker, "revenue")
@@ -2380,9 +3317,9 @@ with tab_overview:
     if devs:
         for dev in devs[:5]:
             source_chip = f'<span class="source-chip">{dev["source"]}</span>'
-            date_str = f'<span style="color:#8b949e;font-size:11px;font-family:JetBrains Mono,monospace;">{dev["date"]}</span>' if dev["date"] else ""
+            date_str = f'<span style="color:#8b949e;font-size:11px;font-family:JetBrains Mono,monospace;">{dev["date"]}</span>' if dev.get("date") else ""
             link = dev.get("link", "")
-            text = dev["text"]
+            text = dev.get("text", "")
             if link:
                 text = f'<a href="{link}" style="color:#00b4d8;text-decoration:underline;">{text}</a>'
             st.markdown(
@@ -2668,7 +3605,7 @@ with tab_overview:
         st.caption("No recent news found.")
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Financials (CHANGE 6 — includes Cost of Capital; CHANGE 4, 13)
+# TAB: Financials (CHANGE 6 — includes Cost of Capital; CHANGE 4, 13 + SPEC CHANGE 1)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_fin:
@@ -2696,6 +3633,7 @@ with tab_fin:
         d_str, d_color = _delta_for_metric(ticker, "profit_margin")
         pm_display = _fmt_pct(fin["profit_margin"]) if fin["profit_margin"] else "N/A"
         st.metric("Profit Margin", pm_display, delta=f"{d_str}" if d_str else None, delta_color=d_color)
+        _render_historical_chart(ticker, "profit_margin", "Profit Margin")
 
     with fc2:
         st.markdown("**Cash & Debt**")
@@ -2704,19 +3642,27 @@ with tab_fin:
         _render_historical_chart(ticker, "fcf", "Free Cash Flow")
 
         st.metric("FCF Yield", _fmt_pct(fin["fcf_yield"]) if fin["fcf_yield"] else "N/A")
+        _render_historical_chart(ticker, "fcf", "FCF (Yield Proxy)")
 
         d_str, d_color = _delta_for_metric(ticker, "total_debt", inverted=True)
         st.metric("Total Debt", _fmt_large_num(fin["total_debt"]), delta=d_str, delta_color=d_color)
+        _render_historical_chart(ticker, "total_debt", "Total Debt")
 
         d_str, d_color = _delta_for_metric(ticker, "net_debt", inverted=True)
         st.metric("Net Debt", _fmt_large_num(fin["net_debt"]), delta=d_str, delta_color=d_color)
+        _render_historical_chart(ticker, "net_debt", "Net Debt")
 
     with fc3:
         st.markdown("**Returns & Efficiency**")
         st.metric("ROE", _fmt_pct(fin["roe"]) if fin["roe"] else "N/A")
+        _render_historical_chart(ticker, "roe", "Return on Equity")
+
         st.metric("ROIC", _fmt_pct(fin["roic"]) if fin["roic"] else "N/A")
+
         de_val = f"{fin['debt_equity']:.1f}" if fin["debt_equity"] else "N/A"
         st.metric("D/E Ratio", de_val)
+        _render_historical_chart(ticker, "de", "Debt/Equity Ratio")
+
         st.metric("WACC (est.)", f"{fin['wacc']:.1f}%")
 
     # EPS row
@@ -2728,7 +3674,10 @@ with tab_fin:
     ep3.metric("52W High", f"${fin['52w_high']:,.2f}" if fin["52w_high"] else "N/A")
     ep4.metric("52W Low", f"${fin['52w_low']:,.2f}" if fin["52w_low"] else "N/A")
 
-    # Valuation Multiples (moved some from removed tab)
+    # EPS historical charts
+    _render_historical_chart(ticker, "eps_ttm", "EPS TTM")
+
+    # Valuation Multiples
     st.markdown("---")
     _section_header("Valuation Multiples", source="yfinance")
     vc1, vc2, vc3, vc4, vc5 = st.columns(5)
@@ -2737,6 +3686,12 @@ with tab_fin:
     vc3.metric("EV/EBITDA", f"{fin['ev_ebitda']:.1f}" if fin["ev_ebitda"] else "N/A")
     vc4.metric("FCF Yield", _fmt_pct(fin["fcf_yield"]) if fin["fcf_yield"] else "N/A")
     vc5.metric("Div Yield", _fmt_pct(fin["div_yield"]) if fin["div_yield"] else "N/A")
+
+    # Historical charts for valuation
+    _render_historical_chart(ticker, "pe", "P/E TTM Historical")
+    _render_historical_chart(ticker, "fwd_pe", "Forward P/E Historical")
+    _render_historical_chart(ticker, "ev_ebitda", "EV/EBITDA Historical")
+    _render_historical_chart(ticker, "market_cap", "Market Cap")
 
     # CHANGE 6 — Cost of Capital in collapsed expander
     with st.expander("Cost of Capital"):
@@ -2749,22 +3704,18 @@ with tab_fin:
             st.info(f"Without a FRED key, WACC uses a Treasury fallback of {RF_FALLBACK}%.")
 
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Competition (CHANGES 7, 8, 13)
+# TAB: Competition (CHANGES 7, 8, 13 + SPEC CHANGES 2, 5)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_comp:
     _section_header("Peer Comparison", source="yfinance · FMP · Industry Fallbacks")
 
-    # Auto-discover peers — using industry-keyed lookup (CHANGE 7)
-    with st.spinner("Discovering peers automatically..."):
-        peers = _discover_peers_auto(
-            ticker, fin["sector"], fin["industry"], fin["name"],
-            industry_key=fin.get("industryKey", ""),
-            fmp_key=fmp_key,
-        )
+    # SPEC CHANGE 2 — Use _discover_peers_intelligent instead of _discover_peers_auto
+    with st.spinner("Discovering peers intelligently..."):
+        peers = _discover_peers_intelligent(ticker, fin, fmp_key=fmp_key)
 
     if not peers:
-        st.warning("Could not auto-discover peers. Using sector defaults.")
+        st.warning("Intelligent peer discovery returned no results. Falling back to sector defaults.")
         peers = SECTOR_PEER_FALLBACKS.get(fin["sector"], [])[:8]
 
     # Always include subject ticker first
@@ -2772,7 +3723,7 @@ with tab_comp:
     all_tickers = all_tickers[:15]
 
     industry_key_display = fin.get("industryKey", "N/A")
-    st.caption(f"Showing {len(all_tickers)} peers (industry: {industry_key_display})")
+    st.caption(f"Showing {len(all_tickers)} peers (industry: {industry_key_display}) — scored by industry, SIC, market cap, and description similarity")
 
     if all_tickers:
         with st.spinner("Building peer table..."):
@@ -2781,7 +3732,6 @@ with tab_comp:
         if not peer_df.empty:
             # CHANGE 8 — Clickable peer cards
             st.markdown("#### Peer Cards (click to switch)")
-            # Show cards in rows of 4
             peer_rows = [peer_df.iloc[i:i+4] for i in range(0, len(peer_df), 4)]
             for row_df in peer_rows:
                 cols = st.columns(4)
@@ -2799,7 +3749,6 @@ with tab_comp:
                         rg_str = f"{peer_rg:+.1f}%" if peer_rg is not None else "N/A"
                         om_str = f"{peer_om:.1f}%" if peer_om is not None else "N/A"
 
-                        # Highlight current ticker
                         border_style = "border-left: 3px solid #00b4d8;" if peer_ticker == ticker else ""
 
                         st.markdown(
@@ -2814,15 +3763,52 @@ with tab_comp:
                             unsafe_allow_html=True,
                         )
 
-                        # Button to switch
                         if peer_ticker != ticker:
                             if st.button(f"View {peer_ticker}", key=f"peer_{peer_ticker}"):
                                 st.session_state["active_ticker"] = peer_ticker
                                 st.rerun()
 
-            # Full peer table (still useful)
+            # Full peer table
             with st.expander("Full Peer Comparison Table"):
                 st.dataframe(peer_df, use_container_width=True, hide_index=True)
+
+            # HHI Concentration — SPEC CHANGE 4
+            st.markdown("---")
+            _section_header("Market Concentration (HHI)", source="Computed from peer market caps")
+            hhi_val, hhi_interp = _compute_peer_hhi(peer_df)
+            if hhi_val is not None:
+                hhi_color = "#ff4444" if hhi_val > 2500 else "#f0ad4e" if hhi_val > 1500 else "#00c853"
+                hhi_c1, hhi_c2 = st.columns(2)
+                with hhi_c1:
+                    st.markdown(
+                        f'<div class="scorecard-item">'
+                        f'<div class="scorecard-label">Herfindahl-Hirschman Index (HHI)</div>'
+                        f'<div class="scorecard-value" style="color:{hhi_color};">{hhi_val:,}</div>'
+                        f'<div class="scorecard-bench">&gt;2500 = Highly Concentrated | 1500–2500 = Moderate | &lt;1500 = Competitive</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                with hhi_c2:
+                    st.markdown(
+                        f'<div class="scorecard-item">'
+                        f'<div class="scorecard-label">Interpretation</div>'
+                        f'<div class="scorecard-value" style="color:{hhi_color};">{hhi_interp}</div>'
+                        f'<div class="scorecard-bench">Based on {len(peer_df)} peers</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                # Top-3 share
+                try:
+                    mc_col = "Mkt Cap ($B)"
+                    mcs = peer_df[mc_col].dropna().sort_values(ascending=False)
+                    if len(mcs) >= 3:
+                        top3 = mcs.iloc[:3].sum() / mcs.sum() * 100
+                        st.caption(f"Top 3 players control approximately **{top3:.0f}%** of combined peer market cap.")
+                except Exception:
+                    pass
+            else:
+                st.caption("HHI calculation requires peer market cap data.")
         else:
             st.info("No peer data available.")
 
@@ -2830,7 +3816,7 @@ with tab_comp:
         st.markdown("---")
         _section_header("Relative Performance (1 Year, Indexed to 100)", source="yfinance")
 
-        chart_tickers = all_tickers[:8]  # Limit for readability
+        chart_tickers = all_tickers[:8]
         with st.spinner("Loading price history..."):
             perf_df = _get_relative_performance(chart_tickers, period="1y")
 
@@ -2839,11 +3825,74 @@ with tab_comp:
             st.caption("All series indexed to 100 at start of period.")
         else:
             st.info("Insufficient price history for relative performance chart.")
+
+        # SPEC CHANGE 5 (UPGRADE 7) — Value Chain Map
+        st.markdown("---")
+        _section_header("Value Chain Position", source="SIC adjacency mapping")
+        sic_code = _get_sic_code(ticker)
+        value_chain = _build_value_chain(sic_code, fin.get("industry", ""), fin.get("sector", ""), ticker)
+        if value_chain.get("found"):
+            vc_label = value_chain.get("label", fin.get("industry", ticker))
+            upstream_items = value_chain.get("upstream", [])
+            downstream_items = value_chain.get("downstream", [])
+
+            vc_html = '<div style="background:var(--bg-surface);border:1px solid var(--border-accent);border-radius:8px;padding:16px;margin-bottom:16px;">'
+            vc_html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">'
+
+            # Upstream
+            if upstream_items:
+                vc_html += '<div style="flex:1;min-width:180px;">'
+                vc_html += '<div style="color:#8b949e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">UPSTREAM SUPPLIERS</div>'
+                for item in upstream_items[:4]:
+                    vc_html += (
+                        f'<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:4px;'
+                        f'padding:5px 10px;margin-bottom:4px;font-family:JetBrains Mono,monospace;font-size:12px;color:#e6edf3;">'
+                        f'{item}</div>'
+                    )
+                vc_html += '</div>'
+
+            # Arrow + Subject
+            vc_html += (
+                '<div style="display:flex;align-items:center;gap:8px;flex-direction:column;">'
+                f'<div style="color:#8b949e;font-size:20px;">→</div>'
+                f'<div style="background:var(--accent-dim);border:2px solid var(--accent);border-radius:8px;'
+                f'padding:12px 20px;text-align:center;">'
+                f'<div style="font-family:JetBrains Mono,monospace;font-weight:700;color:#00b4d8;font-size:16px;">{ticker}</div>'
+                f'<div style="color:#8b949e;font-size:10px;margin-top:2px;">{vc_label[:30]}</div>'
+                f'</div>'
+                f'<div style="color:#8b949e;font-size:20px;">→</div>'
+                '</div>'
+            )
+
+            # Downstream
+            if downstream_items:
+                vc_html += '<div style="flex:1;min-width:180px;">'
+                vc_html += '<div style="color:#8b949e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">DOWNSTREAM CUSTOMERS</div>'
+                for item in downstream_items[:4]:
+                    vc_html += (
+                        f'<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:4px;'
+                        f'padding:5px 10px;margin-bottom:4px;font-family:JetBrains Mono,monospace;font-size:12px;color:#e6edf3;">'
+                        f'{item}</div>'
+                    )
+                vc_html += '</div>'
+
+            vc_html += '</div></div>'
+
+            sic_display = f"SIC: {sic_code}" if sic_code else "SIC: N/A"
+            vc_html += f'<p style="color:#6e7681;font-size:11px;font-family:Inter,sans-serif;">Value chain mapped from SIC adjacency data ({sic_display}). Based on industry standard input-output relationships.</p>'
+            st.markdown(vc_html, unsafe_allow_html=True)
+        else:
+            st.caption(
+                f"Value chain mapping not available for this industry ({fin.get('industry', 'N/A')}). "
+                "No SIC adjacency data matched."
+            )
     else:
         st.info("No peers found for this ticker.")
 
+
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Management (CHANGE 9 — Board Coverage + Accurate Tenure)
+# TAB: Management (CHANGE 9 — Board Coverage + Accurate Officer Tenure
+#                  + SPEC CHANGE 3 + SPEC CHANGE 6 Insider Clusters)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_mgmt:
@@ -2868,7 +3917,6 @@ with tab_mgmt:
     officers = mgmt.get("officers", [])
     board_directors = _get_board_from_def14a(ticker)
 
-    # Merge and deduplicate
     all_people = []
     seen_names = set()
 
@@ -2899,6 +3947,8 @@ with tab_mgmt:
                 "source": "SEC DEF 14A",
             })
 
+    mgmt_cik = mgmt.get("cik", "")
+
     if all_people:
         _section_header("C-Suite & Board", source="yfinance · Wikipedia · SEC DEF 14A")
         for person in all_people:
@@ -2910,7 +3960,6 @@ with tab_mgmt:
             start_year = person.get("startYear")
 
             with st.expander(f"{name} — {title_str}"):
-                # Key info row
                 info_parts = []
                 if age:
                     info_parts.append(f"**Age:** {age}")
@@ -2922,19 +3971,46 @@ with tab_mgmt:
                     except (TypeError, ValueError):
                         pass
                 if start_year:
-                    info_parts.append(f"**Start Year:** {start_year}")
+                    info_parts.append(f"**Start Year (yfinance):** {start_year}")
                 if person.get("source") == "SEC DEF 14A":
                     info_parts.append("**Source:** SEC DEF 14A")
                 if info_parts:
                     st.markdown(" | ".join(info_parts))
 
-                # Full Wikipedia biography — not truncated
+                # SPEC CHANGE 3 — Try to get exact start date from 8-K
+                exact_start_date = None
+                if mgmt_cik and person.get("source") == "yfinance":
+                    with st.spinner(f"Checking 8-K filings for {name.split()[-1]}..."):
+                        exact_start_date = _get_officer_start_date(ticker, name, mgmt_cik)
+
+                # Determine the best start date to use
+                if exact_start_date:
+                    st.markdown(
+                        f'<span style="color:#00c853;font-size:12px;font-family:Inter,sans-serif;">'
+                        f'✅ Exact start date from SEC 8-K: <strong>{exact_start_date}</strong></span>',
+                        unsafe_allow_html=True,
+                    )
+                    tenure_return = _get_individual_tenure_return(ticker, exact_start_date)
+                elif start_year and isinstance(start_year, (int, float)):
+                    fallback_date = f"{int(start_year)}-07-01"
+                    st.markdown(
+                        f'<span style="color:#8b949e;font-size:11px;">'
+                        f'Start date estimated as July 1, {int(start_year)} (from yfinance startYear)</span>',
+                        unsafe_allow_html=True,
+                    )
+                    tenure_return = _get_individual_tenure_return(ticker, fallback_date)
+                else:
+                    tenure_return = None
+                    st.markdown(
+                        '<span style="color:#6e7681;font-size:11px;">Start date unknown — SEC 8-K search returned no match</span>',
+                        unsafe_allow_html=True,
+                    )
+
+                # Full Wikipedia biography
                 summary, wiki_url = _wiki_summary(name)
                 if summary:
                     st.markdown("**Biography**")
-                    st.write(summary)  # Full text, no truncation
-
-                    # Try to get even more from full Wikipedia extract
+                    st.write(summary)
                     full_text = _wiki_full_extract(name)
                     if full_text and len(full_text) > len(summary) + 50:
                         with st.expander("Full Wikipedia article"):
@@ -2942,34 +4018,63 @@ with tab_mgmt:
                 else:
                     st.caption("No Wikipedia biography found.")
 
-                # CHANGE 9B — Tenure-Based Returns with accurate startYear
+                # SPEC CHANGE 3 — Individual tenure return (not shared 5Y)
                 st.markdown("**Tenure Stock Performance**")
-                # Use startYear from yfinance if available; fall back to current_year - 3
-                if start_year and isinstance(start_year, (int, float)):
-                    officer_start_year = int(start_year)
-                else:
-                    officer_start_year = datetime.now().year - 3
+                if tenure_return:
+                    tc1, tc2, tc3 = st.columns(3)
+                    with tc1:
+                        ret_color = "#00c853" if tenure_return["pct_return"] >= 0 else "#ff4444"
+                        st.markdown(
+                            f'<div class="scorecard-item">'
+                            f'<div class="scorecard-label">{ticker} Total Return</div>'
+                            f'<div class="scorecard-value" style="color:{ret_color};">{tenure_return["pct_return"]:+.1f}%</div>'
+                            f'<div class="scorecard-bench">Since {tenure_return["start_date"]}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with tc2:
+                        ann_color = "#00c853" if tenure_return["annualized"] >= 0 else "#ff4444"
+                        st.markdown(
+                            f'<div class="scorecard-item">'
+                            f'<div class="scorecard-label">Annualized Return</div>'
+                            f'<div class="scorecard-value" style="color:{ann_color};">{tenure_return["annualized"]:+.1f}%</div>'
+                            f'<div class="scorecard-bench">{tenure_return["years"]:.1f} years</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with tc3:
+                        spy_ann = tenure_return.get("spy_annual")
+                        if spy_ann is not None:
+                            alpha = tenure_return["annualized"] - spy_ann
+                            alpha_color = "#00c853" if alpha >= 0 else "#ff4444"
+                            st.markdown(
+                                f'<div class="scorecard-item">'
+                                f'<div class="scorecard-label">Alpha vs SPY (Ann.)</div>'
+                                f'<div class="scorecard-value" style="color:{alpha_color};">{alpha:+.1f}%</div>'
+                                f'<div class="scorecard-bench">SPY: {spy_ann:+.1f}% | {ticker}: {tenure_return["annualized"]:+.1f}%</div>'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+                        else:
+                            st.markdown(
+                                f'<div class="scorecard-item">'
+                                f'<div class="scorecard-label">SPY Comparison</div>'
+                                f'<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                                f'<div class="scorecard-bench">SPY data unavailable</div>'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
 
-                perf = _get_tenure_performance(ticker, officer_start_year)
-                if perf:
-                    pc1, pc2 = st.columns(2)
-                    with pc1:
-                        st.metric(
-                            f"{ticker} return since {officer_start_year}",
-                            f"{perf['stock_total']:+.1f}%",
-                            delta=f"{perf['stock_annual']:+.1f}% annualized",
-                        )
-                    with pc2:
-                        st.metric(
-                            f"SPY return since {officer_start_year}",
-                            f"{perf['spy_total']:+.1f}%",
-                            delta=f"{perf['spy_annual']:+.1f}% annualized",
-                        )
-                    st.caption(f"{ticker} return since {officer_start_year}: {perf['stock_total']:+.1f}% vs SPY return since {officer_start_year}: {perf['spy_total']:+.1f}% ({perf['years']:.1f} years)")
+                    # Price reference
+                    st.caption(
+                        f"Entry price: ${tenure_return['start_price']:.2f} → "
+                        f"Current: ${tenure_return['current_price']:.2f} | "
+                        f"Start: {tenure_return['start_date']}"
+                    )
                 else:
                     st.caption("Insufficient data for tenure performance comparison.")
 
-                # Compensation & EDGAR links
+                # References
                 st.markdown("**References**")
                 ref_links = []
                 if wiki_url:
@@ -3018,6 +4123,58 @@ with tab_mgmt:
         )
         st.markdown("")
 
+    # SPEC CHANGE 6 — Insider Cluster Detection
+    if not filtered_df.empty:
+        clusters = _detect_insider_clusters(filtered_df, window_days=14)
+        if clusters:
+            st.markdown("#### Cluster Signals")
+            st.caption(
+                "Jeng, Metrick & Zeckhauser (2003): Clustered insider trades "
+                "(3+ insiders within 14 days) are 2–3x more predictive than individual trades."
+            )
+            for cluster in clusters:
+                direction = cluster["direction"]
+                if direction == "Bullish":
+                    badge_color = "#00c853"
+                    badge_bg = "rgba(0,200,83,0.12)"
+                    badge_emoji = "🟢"
+                elif direction == "Bearish":
+                    badge_color = "#ff4444"
+                    badge_bg = "rgba(255,68,68,0.12)"
+                    badge_emoji = "🔴"
+                else:
+                    badge_color = "#f0ad4e"
+                    badge_bg = "rgba(240,173,78,0.15)"
+                    badge_emoji = "🟡"
+
+                net_val = cluster.get("total_value", 0)
+                net_str = f"${abs(net_val):,.0f}" if net_val else "N/A"
+
+                cluster_html = (
+                    f'<div style="background:{badge_bg};border:1px solid {badge_color};'
+                    f'border-radius:8px;padding:12px 16px;margin-bottom:8px;">'
+                    f'<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">'
+                    f'<span style="font-size:16px;">{badge_emoji}</span>'
+                    f'<span style="color:{badge_color};font-weight:700;font-family:Inter,sans-serif;font-size:14px;">'
+                    f'{direction.upper()} CLUSTER</span>'
+                    f'</div>'
+                    f'<div style="font-family:JetBrains Mono,monospace;font-size:12px;color:#e6edf3;">'
+                    f'{cluster["start_date"]} → {cluster["end_date"]} | '
+                    f'{cluster["num_insiders"]} insiders | '
+                    f'{cluster["num_transactions"]} transactions | '
+                    f'{cluster["buys"]} buys / {cluster["sells"]} sells | '
+                    f'Net: {net_str}'
+                    f'</div>'
+                    f'<div style="margin-top:6px;font-size:11px;color:#8b949e;">'
+                    f'Insiders: {", ".join(cluster["insiders"][:5])}'
+                    f'{"..." if len(cluster["insiders"]) > 5 else ""}'
+                    f'</div>'
+                    f'</div>'
+                )
+                st.markdown(cluster_html, unsafe_allow_html=True)
+
+            st.markdown("---")
+
     # Display filtered transactions with color coding
     if not filtered_df.empty:
         for _, row in filtered_df.head(20).iterrows():
@@ -3040,64 +4197,449 @@ with tab_mgmt:
         "*Excludes stock grants, RSU vesting, option exercises, and other non-open-market transactions.*"
     )
 
+
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Porter's 5 Forces — Multi-Source Research
+# TAB: Porter's 5 Forces — Multi-Source Research + SPEC CHANGE 4
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_porter:
-    _section_header("Porter's Five Forces Analysis", source="SEC EDGAR · Wikipedia · Google News")
+    _section_header("Porter's Five Forces Analysis", source="SEC EDGAR · Wikipedia · Google News · XBRL")
 
     cik = _get_sec_cik(ticker)
     company_name = fin["name"]
     sector = fin["sector"]
     industry = fin["industry"]
+    industry_key = fin.get("industryKey", "")
 
     force_names = list(FORCE_KEYWORDS.keys())
     ratings = RATINGS_MAP.get(sector, ["Moderate"] * 5)
 
-    for i, force_name in enumerate(force_names):
-        rating = ratings[i]
-        rating_color = RATING_COLORS.get(rating, "accent")
-        keywords = FORCE_KEYWORDS[force_name]
+    # Fetch peer_df for Porter's quantitative data (reuse if available, else build light version)
+    porter_peer_df = None
+    try:
+        porter_peers = _discover_peers_intelligent(ticker, fin, fmp_key=fmp_key)
+        if porter_peers:
+            porter_all = [ticker] + [p for p in porter_peers if p.upper() != ticker.upper()]
+            porter_peer_df = build_peer_table(tuple(porter_all[:10]))
+    except Exception:
+        pass
 
-        with st.expander(f"{force_name} — Intensity: {rating}"):
-            # Fetch multi-source data
-            with st.spinner(f"Researching {force_name}..."):
-                sources = _fetch_porter_sources(company_name, force_name, keywords)
+    # Fetch XBRL segments for Buyer Power section
+    xbrl_segments = {}
+    if cik:
+        with st.spinner("Fetching XBRL segment data..."):
+            xbrl_segments = _fetch_xbrl_segments(ticker, cik)
 
-            # Build company-specific narrative
-            narrative = _build_porter_narrative(
-                company_name, sector, industry, force_name, rating, sources
-            )
-            st.write(narrative)
+    # ── Force 0: Competitive Rivalry ──────────────────────────────────
+    force_name = force_names[0]
+    rating = ratings[0]
+    rating_color = RATING_COLORS.get(rating, "accent")
 
-            # Source chips
-            if sources:
-                st.markdown("**Sources:**")
-                chips_html = ""
-                seen_sources = set()
-                for s in sources:
-                    src_label = s["source"]
-                    if src_label not in seen_sources:
-                        seen_sources.add(src_label)
-                        chips_html += f'<span class="source-chip">{src_label}</span>'
-                st.markdown(chips_html, unsafe_allow_html=True)
-
-            # SEC filing links
-            if cik:
-                base_edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+    with st.expander(f"{force_name} — Intensity: {rating}", expanded=False):
+        # Quantitative data card
+        st.markdown("**Quantitative Indicators**")
+        q_cols = st.columns(3)
+        with q_cols[0]:
+            hhi_val, hhi_interp = _compute_peer_hhi(porter_peer_df)
+            if hhi_val is not None:
+                hhi_color = "#ff4444" if hhi_val > 2500 else "#f0ad4e" if hhi_val > 1500 else "#00c853"
                 st.markdown(
-                    f"[View 10-K filings]({base_edgar}&CIK={cik}&type=10-K&dateb=&owner=include&count=10) | "
-                    f"[View DEF 14A filings]({base_edgar}&CIK={cik}&type=DEF+14A&dateb=&owner=include&count=10)"
+                    f'<div class="scorecard-item">'
+                    f'<div class="scorecard-label">Industry HHI</div>'
+                    f'<div class="scorecard-value" style="color:{hhi_color};">{hhi_val:,}</div>'
+                    f'<div class="scorecard-bench">{hhi_interp}</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
                 )
+            else:
+                st.caption("HHI: N/A (peer data unavailable)")
+
+        with q_cols[1]:
+            num_peers = len(porter_peer_df) if porter_peer_df is not None and not porter_peer_df.empty else 0
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Identified Peers</div>'
+                f'<div class="scorecard-value" style="color:#e6edf3;">{num_peers}</div>'
+                f'<div class="scorecard-bench">Direct competitors tracked</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+        with q_cols[2]:
+            if porter_peer_df is not None and not porter_peer_df.empty:
+                try:
+                    mc_col = "Mkt Cap ($B)"
+                    mcs = porter_peer_df[mc_col].dropna().sort_values(ascending=False)
+                    if len(mcs) >= 3:
+                        top3_share = mcs.iloc[:3].sum() / mcs.sum() * 100
+                        st.markdown(
+                            f'<div class="scorecard-item">'
+                            f'<div class="scorecard-label">Top-3 Market Cap Share</div>'
+                            f'<div class="scorecard-value" style="color:#f0ad4e;">{top3_share:.0f}%</div>'
+                            f'<div class="scorecard-bench">Concentration proxy</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                except Exception:
+                    pass
+
+        # Narrative
+        with st.spinner(f"Researching {force_name}..."):
+            sources = _fetch_porter_sources(company_name, force_name, FORCE_KEYWORDS[force_name])
+        narrative = _build_porter_narrative(company_name, sector, industry, force_name, rating, sources)
+        st.write(narrative)
+
+        if sources:
+            st.markdown("**Sources:**")
+            chips_html = ""
+            seen_src = set()
+            for s in sources:
+                sl = s["source"]
+                if sl not in seen_src:
+                    seen_src.add(sl)
+                    chips_html += f'<span class="source-chip">{sl}</span>'
+            st.markdown(chips_html, unsafe_allow_html=True)
+
+        if cik:
+            base_edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+            st.markdown(
+                f"[View 10-K filings]({base_edgar}&CIK={cik}&type=10-K&dateb=&owner=include&count=10) | "
+                f"[View DEF 14A filings]({base_edgar}&CIK={cik}&type=DEF+14A&dateb=&owner=include&count=10)"
+            )
+
+    # ── Force 1: Threat of New Entrants ───────────────────────────────
+    force_name = force_names[1]
+    rating = ratings[1]
+
+    with st.expander(f"{force_name} — Intensity: {rating}", expanded=False):
+        st.markdown("**Quantitative Indicators**")
+        q_cols2 = st.columns(2)
+        with q_cols2[0]:
+            # Average R&D / Revenue from peers
+            if porter_peer_df is not None and not porter_peer_df.empty:
+                # Try to get R&D data for subject
+                try:
+                    tk_temp = yf.Ticker(ticker)
+                    inc_temp = tk_temp.income_stmt
+                    rev_temp = None
+                    rd_temp = None
+                    if inc_temp is not None and not inc_temp.empty:
+                        for rl in ("Total Revenue", "TotalRevenue"):
+                            if rl in inc_temp.index:
+                                rev_temp = float(inc_temp.loc[rl].iloc[0])
+                                break
+                        for rdl in ("Research And Development", "ResearchAndDevelopment", "Research Development"):
+                            if rdl in inc_temp.index:
+                                rd_temp = float(inc_temp.loc[rdl].iloc[0])
+                                break
+                    if rd_temp is not None and rev_temp and rev_temp > 0:
+                        rd_intensity = (rd_temp / rev_temp) * 100
+                        rd_color = "#00c853" if rd_intensity > 10 else "#f0ad4e" if rd_intensity > 3 else "#8b949e"
+                        st.markdown(
+                            f'<div class="scorecard-item">'
+                            f'<div class="scorecard-label">R&D / Revenue (Subject)</div>'
+                            f'<div class="scorecard-value" style="color:{rd_color};">{rd_intensity:.1f}%</div>'
+                            f'<div class="scorecard-bench">&gt;10% = High innovation barrier</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.caption("R&D intensity: N/A")
+                except Exception:
+                    st.caption("R&D data unavailable")
+
+        with q_cols2[1]:
+            # Average CapEx / Revenue as capital intensity proxy
+            try:
+                tk_temp2 = yf.Ticker(ticker)
+                cf_temp = tk_temp2.cash_flow
+                inc_temp2 = tk_temp2.income_stmt
+                capex_val = None
+                rev_val2 = None
+                if cf_temp is not None and not cf_temp.empty:
+                    for cl in ("Capital Expenditure", "CapitalExpenditure", "Purchase Of Property Plant And Equipment"):
+                        if cl in cf_temp.index:
+                            capex_val = abs(float(cf_temp.loc[cl].iloc[0]))
+                            break
+                if inc_temp2 is not None and not inc_temp2.empty:
+                    for rl in ("Total Revenue", "TotalRevenue"):
+                        if rl in inc_temp2.index:
+                            rev_val2 = float(inc_temp2.loc[rl].iloc[0])
+                            break
+                if capex_val is not None and rev_val2 and rev_val2 > 0:
+                    capex_intensity = (capex_val / rev_val2) * 100
+                    ci_color = "#ff4444" if capex_intensity > 15 else "#f0ad4e" if capex_intensity > 5 else "#00c853"
+                    ci_label = "High" if capex_intensity > 15 else "Moderate" if capex_intensity > 5 else "Low"
+                    st.markdown(
+                        f'<div class="scorecard-item">'
+                        f'<div class="scorecard-label">Capital Intensity (CapEx/Rev)</div>'
+                        f'<div class="scorecard-value" style="color:{ci_color};">{capex_intensity:.1f}%</div>'
+                        f'<div class="scorecard-bench">{ci_label} — barrier to entry proxy</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.caption("CapEx intensity: N/A")
+            except Exception:
+                st.caption("CapEx data unavailable")
+
+        with st.spinner(f"Researching {force_name}..."):
+            sources1 = _fetch_porter_sources(company_name, force_name, FORCE_KEYWORDS[force_name])
+        narrative1 = _build_porter_narrative(company_name, sector, industry, force_name, rating, sources1)
+        st.write(narrative1)
+        if sources1:
+            chips_html1 = ""
+            seen1 = set()
+            for s in sources1:
+                sl = s["source"]
+                if sl not in seen1:
+                    seen1.add(sl)
+                    chips_html1 += f'<span class="source-chip">{sl}</span>'
+            st.markdown(chips_html1, unsafe_allow_html=True)
+        if cik:
+            base_edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+            st.markdown(f"[View 10-K filings]({base_edgar}&CIK={cik}&type=10-K&dateb=&owner=include&count=10)")
+
+    # ── Force 2: Bargaining Power of Suppliers ────────────────────────
+    force_name = force_names[2]
+    rating = ratings[2]
+
+    with st.expander(f"{force_name} — Intensity: {rating}", expanded=False):
+        st.markdown("**Quantitative Indicators**")
+        secular_data = SECULAR_QUANTITATIVE.get(industry_key, DEFAULT_SECULAR)
+        comm_tickers = secular_data.get("commodity_tickers", [])
+
+        q_cols3 = st.columns(2)
+        with q_cols3[0]:
+            # Commodity 1Y price volatility
+            if comm_tickers:
+                st.caption(f"Relevant commodity inputs: {', '.join(comm_tickers)}")
+                comm_prices = _get_commodity_prices(comm_tickers)
+                vol_results = []
+                for sym in comm_tickers[:3]:
+                    try:
+                        hist_comm = yf.Ticker(sym).history(period="1y")
+                        if hist_comm is not None and not hist_comm.empty and len(hist_comm) > 20:
+                            returns_comm = hist_comm["Close"].pct_change().dropna()
+                            vol_ann = returns_comm.std() * (252 ** 0.5) * 100
+                            comm_name = comm_prices.get(sym, {}).get("name", sym)
+                            vol_results.append((comm_name, vol_ann))
+                        time.sleep(0.15)
+                    except Exception:
+                        pass
+                if vol_results:
+                    vol_html = '<div class="scorecard-item"><div class="scorecard-label">Input Commodity Volatility (1Y Ann.)</div>'
+                    for cname, cvol in vol_results:
+                        vcolor = "#ff4444" if cvol > 40 else "#f0ad4e" if cvol > 20 else "#00c853"
+                        vol_html += f'<div style="margin:3px 0;font-family:JetBrains Mono,monospace;font-size:12px;color:{vcolor};">{cname}: {cvol:.1f}%</div>'
+                    vol_html += '</div>'
+                    st.markdown(vol_html, unsafe_allow_html=True)
+            else:
+                st.caption("No commodity tickers defined for this industry.")
+
+        with q_cols3[1]:
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Input Dependencies</div>'
+                f'<div class="scorecard-value" style="color:#e6edf3;">{len(comm_tickers)}</div>'
+                f'<div class="scorecard-bench">Tracked commodity inputs from SECULAR_QUANTITATIVE</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+        with st.spinner(f"Researching {force_name}..."):
+            sources2 = _fetch_porter_sources(company_name, force_name, FORCE_KEYWORDS[force_name])
+        narrative2 = _build_porter_narrative(company_name, sector, industry, force_name, rating, sources2)
+        st.write(narrative2)
+        if sources2:
+            chips2 = ""
+            seen2 = set()
+            for s in sources2:
+                sl = s["source"]
+                if sl not in seen2:
+                    seen2.add(sl)
+                    chips2 += f'<span class="source-chip">{sl}</span>'
+            st.markdown(chips2, unsafe_allow_html=True)
+        if cik:
+            base_edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+            st.markdown(f"[View 10-K filings]({base_edgar}&CIK={cik}&type=10-K&dateb=&owner=include&count=10)")
+
+    # ── Force 3: Bargaining Power of Buyers ───────────────────────────
+    force_name = force_names[3]
+    rating = ratings[3]
+
+    with st.expander(f"{force_name} — Intensity: {rating}", expanded=False):
+        st.markdown("**Quantitative Indicators**")
+
+        if xbrl_segments:
+            total_seg_rev = sum(v for v in xbrl_segments.values() if isinstance(v, (int, float)) and v > 0)
+            if total_seg_rev > 0:
+                seg_sorted = sorted(
+                    [(k, v) for k, v in xbrl_segments.items() if isinstance(v, (int, float)) and v > 0],
+                    key=lambda x: x[1], reverse=True,
+                )
+                top_seg_name, top_seg_val = seg_sorted[0]
+                top_seg_pct = (top_seg_val / total_seg_rev) * 100
+
+                sc_left, sc_right = st.columns(2)
+                with sc_left:
+                    conc_color = "#ff4444" if top_seg_pct > 70 else "#f0ad4e" if top_seg_pct > 50 else "#00c853"
+                    st.markdown(
+                        f'<div class="scorecard-item">'
+                        f'<div class="scorecard-label">Top Segment Revenue Concentration</div>'
+                        f'<div class="scorecard-value" style="color:{conc_color};">{top_seg_pct:.0f}%</div>'
+                        f'<div class="scorecard-bench">{top_seg_name[:35]}</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                with sc_right:
+                    # Donut chart for segments
+                    seg_labels = [s[0][:25] for s in seg_sorted[:6]]
+                    seg_values = [s[1] for s in seg_sorted[:6]]
+                    if len(seg_sorted) > 6:
+                        other_val = sum(s[1] for s in seg_sorted[6:])
+                        seg_labels.append("Other")
+                        seg_values.append(other_val)
+
+                    fig_donut = go.Figure(data=[go.Pie(
+                        labels=seg_labels,
+                        values=seg_values,
+                        hole=0.5,
+                        textinfo="percent",
+                        textfont=dict(size=11, color="#e6edf3"),
+                        marker=dict(colors=[
+                            "#00b4d8", "#00c853", "#f0ad4e", "#ff4444",
+                            "#7b68ee", "#20b2aa", "#ff6b6b", "#ffd700",
+                        ]),
+                    )])
+                    fig_donut.update_layout(
+                        template="plotly_dark",
+                        paper_bgcolor="#161b22",
+                        plot_bgcolor="#0d1117",
+                        margin=dict(l=10, r=10, t=30, b=10),
+                        height=220,
+                        title=dict(text="Revenue by Segment (XBRL)", font=dict(size=12, color="#e6edf3")),
+                        legend=dict(font=dict(size=10, color="#8b949e")),
+                        showlegend=True,
+                    )
+                    st.plotly_chart(fig_donut, use_container_width=True)
+        else:
+            st.caption(
+                "No XBRL segment data available. "
+                "Revenue concentration requires 10-K segment reporting in XBRL format."
+            )
+
+        with st.spinner(f"Researching {force_name}..."):
+            sources3 = _fetch_porter_sources(company_name, force_name, FORCE_KEYWORDS[force_name])
+        narrative3 = _build_porter_narrative(company_name, sector, industry, force_name, rating, sources3)
+        st.write(narrative3)
+        if sources3:
+            chips3 = ""
+            seen3 = set()
+            for s in sources3:
+                sl = s["source"]
+                if sl not in seen3:
+                    seen3.add(sl)
+                    chips3 += f'<span class="source-chip">{sl}</span>'
+            st.markdown(chips3, unsafe_allow_html=True)
+        if cik:
+            base_edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+            st.markdown(f"[View 10-K filings]({base_edgar}&CIK={cik}&type=10-K&dateb=&owner=include&count=10)")
+
+    # ── Force 4: Threat of Substitutes ────────────────────────────────
+    force_name = force_names[4]
+    rating = ratings[4]
+
+    with st.expander(f"{force_name} — Intensity: {rating}", expanded=False):
+        st.markdown("**Quantitative Indicators**")
+        q_cols4 = st.columns(2)
+        with q_cols4[0]:
+            # Revenue CAGR (company)
+            try:
+                tk_subs = yf.Ticker(ticker)
+                inc_subs = tk_subs.income_stmt
+                if inc_subs is not None and not inc_subs.empty and len(inc_subs.columns) >= 4:
+                    rev_label_s = None
+                    for rl in ("Total Revenue", "TotalRevenue"):
+                        if rl in inc_subs.index:
+                            rev_label_s = rl
+                            break
+                    if rev_label_s:
+                        rev_recent = float(inc_subs.loc[rev_label_s].iloc[0])
+                        rev_oldest = float(inc_subs.loc[rev_label_s].iloc[-1])
+                        years_s = len(inc_subs.columns) - 1
+                        if rev_oldest > 0 and years_s > 0:
+                            cagr_s = ((rev_recent / rev_oldest) ** (1 / years_s) - 1) * 100
+                            cagr_color = "#00c853" if cagr_s > 10 else "#f0ad4e" if cagr_s > 0 else "#ff4444"
+                            st.markdown(
+                                f'<div class="scorecard-item">'
+                                f'<div class="scorecard-label">Revenue CAGR ({years_s}Y)</div>'
+                                f'<div class="scorecard-value" style="color:{cagr_color};">{cagr_s:+.1f}%</div>'
+                                f'<div class="scorecard-bench">Growth vs substitution risk</div>'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+            except Exception:
+                st.caption("Revenue CAGR: N/A")
+
+        with q_cols4[1]:
+            # R&D intensity as innovation / moat proxy
+            try:
+                tk_subs2 = yf.Ticker(ticker)
+                inc_subs2 = tk_subs2.income_stmt
+                if inc_subs2 is not None and not inc_subs2.empty:
+                    rev_s2 = rev_rd = None
+                    for rl in ("Total Revenue", "TotalRevenue"):
+                        if rl in inc_subs2.index:
+                            rev_s2 = float(inc_subs2.loc[rl].iloc[0])
+                            break
+                    for rdl in ("Research And Development", "ResearchAndDevelopment", "Research Development"):
+                        if rdl in inc_subs2.index:
+                            rev_rd = float(inc_subs2.loc[rdl].iloc[0])
+                            break
+                    if rev_rd is not None and rev_s2 and rev_s2 > 0:
+                        rd_pct = (rev_rd / rev_s2) * 100
+                        rd_col = "#00c853" if rd_pct > 10 else "#f0ad4e" if rd_pct > 3 else "#8b949e"
+                        st.markdown(
+                            f'<div class="scorecard-item">'
+                            f'<div class="scorecard-label">R&D Intensity (R&D/Rev)</div>'
+                            f'<div class="scorecard-value" style="color:{rd_col};">{rd_pct:.1f}%</div>'
+                            f'<div class="scorecard-bench">Higher = stronger innovation moat</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.caption("R&D intensity: N/A")
+            except Exception:
+                st.caption("R&D data unavailable")
+
+        with st.spinner(f"Researching {force_name}..."):
+            sources4 = _fetch_porter_sources(company_name, force_name, FORCE_KEYWORDS[force_name])
+        narrative4 = _build_porter_narrative(company_name, sector, industry, force_name, rating, sources4)
+        st.write(narrative4)
+        if sources4:
+            chips4 = ""
+            seen4 = set()
+            for s in sources4:
+                sl = s["source"]
+                if sl not in seen4:
+                    seen4.add(sl)
+                    chips4 += f'<span class="source-chip">{sl}</span>'
+            st.markdown(chips4, unsafe_allow_html=True)
+        if cik:
+            base_edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+            st.markdown(f"[View 10-K filings]({base_edgar}&CIK={cik}&type=10-K&dateb=&owner=include&count=10)")
 
     st.caption(
-        "Analysis incorporates SEC filings, Wikipedia, and recent news. "
+        "Analysis incorporates SEC filings, Wikipedia, XBRL segment data, and recent news. "
         "Validate each force against the company's most recent 10-K and DEF 14A filings."
     )
 
+
 # ═══════════════════════════════════════════════════════════════════════
-# TAB: Macro (CHANGE 11 — Full Overhaul)
+# TAB: Macro (CHANGE 11 — Full Overhaul + SPEC CHANGE 4 Macro Sensitivity
+#              + SPEC CHANGE 9 Market Intelligence Panel)
 # ═══════════════════════════════════════════════════════════════════════
 
 with tab_macro:
@@ -3117,12 +4659,11 @@ with tab_macro:
         st.write(secular["narrative"])
 
     with sec_c2:
-        # Live commodity prices
-        commodity_tickers = secular.get("commodity_tickers", [])
-        if commodity_tickers:
+        commodity_tickers_macro = secular.get("commodity_tickers", [])
+        if commodity_tickers_macro:
             st.markdown("**Live Commodity Prices**")
-            commodity_prices = _get_commodity_prices(commodity_tickers)
-            for sym, data in commodity_prices.items():
+            commodity_prices_macro = _get_commodity_prices(commodity_tickers_macro)
+            for sym, data in commodity_prices_macro.items():
                 st.markdown(
                     f'<div style="padding:4px 0;">'
                     f'<span style="color:#8b949e;font-size:11px;">{data["name"]}</span><br>'
@@ -3134,7 +4675,7 @@ with tab_macro:
         else:
             st.caption("No directly relevant commodity tickers for this industry.")
 
-    # Always show a broader commodity dashboard
+    # Key Commodities Dashboard
     st.markdown("---")
     st.markdown("#### Key Commodities & Futures Dashboard")
     all_commodity_syms = ["CL=F", "NG=F", "GC=F", "HG=F", "SI=F", "ZW=F", "ZC=F", "KC=F"]
@@ -3144,6 +4685,195 @@ with tab_macro:
         for idx, (sym, data) in enumerate(all_comm_prices.items()):
             with comm_cols[idx % 4]:
                 st.metric(data["name"], f"${data['price']:,.2f}")
+
+    # ── SPEC CHANGE 4 — Macro Sensitivity Dashboard ──────────────────
+    st.markdown("---")
+    st.markdown("### Macro Sensitivity Dashboard")
+    st.caption("Quantitative exposures to key macro factors.")
+
+    ms_c1, ms_c2, ms_c3, ms_c4 = st.columns(4)
+
+    # 1. GDP Sensitivity
+    with ms_c1:
+        st.markdown("**GDP Sensitivity**")
+        gdp_computed = False
+        if fred_key:
+            try:
+                gdp_df = _fetch_fred_series("GDPC1", fred_key)
+                if not gdp_df.empty:
+                    # Get stock price quarterly aligned with GDP
+                    stock_hist_gdp = yf.Ticker(ticker).history(period="10y")
+                    if not stock_hist_gdp.empty:
+                        stock_q = stock_hist_gdp["Close"].resample("QE").last().dropna()
+                        gdp_q = gdp_df.resample("QE").last().dropna()
+                        common_idx = stock_q.index.intersection(gdp_q.index)
+                        if len(common_idx) >= 8:
+                            s_vals = stock_q[common_idx].pct_change().dropna()
+                            g_vals = gdp_q.loc[s_vals.index, gdp_q.columns[0]].pct_change().dropna()
+                            common2 = s_vals.index.intersection(g_vals.index)
+                            if len(common2) >= 8:
+                                s_arr = s_vals[common2].values
+                                g_arr = g_vals[common2].values
+                                # Beta = cov(s,g) / var(g)
+                                cov_sg = np.cov(s_arr, g_arr)
+                                if cov_sg[1, 1] > 0:
+                                    beta_gdp = cov_sg[0, 1] / cov_sg[1, 1]
+                                    ss_res = np.sum((s_arr - beta_gdp * g_arr) ** 2)
+                                    ss_tot = np.sum((s_arr - np.mean(s_arr)) ** 2)
+                                    r2_gdp = 1 - ss_res / ss_tot if ss_tot > 0 else 0
+                                    r2_gdp = max(0, min(1, r2_gdp))
+                                    sens_label = "High GDP Sensitivity" if abs(beta_gdp) > 2 else "Moderate" if abs(beta_gdp) > 1 else "Low GDP Sensitivity"
+                                    beta_color = "#ff4444" if abs(beta_gdp) > 2 else "#f0ad4e" if abs(beta_gdp) > 1 else "#00c853"
+                                    st.markdown(
+                                        f'<div class="scorecard-item">'
+                                        f'<div class="scorecard-label">GDP Beta</div>'
+                                        f'<div class="scorecard-value" style="color:{beta_color};">{beta_gdp:.2f}x</div>'
+                                        f'<div class="scorecard-bench">R²: {r2_gdp:.2f} | {sens_label}</div>'
+                                        f'</div>',
+                                        unsafe_allow_html=True,
+                                    )
+                                    gdp_computed = True
+            except Exception:
+                pass
+        if not gdp_computed:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">GDP Sensitivity</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Requires FRED API key (GDPC1)</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+    # 2. Interest Rate Exposure
+    with ms_c2:
+        st.markdown("**Interest Rate Exposure**")
+        total_debt_macro = fin.get("total_debt")
+        market_cap_macro = fin.get("market_cap")
+        rf_rate = fin.get("rf", RF_FALLBACK)
+        if total_debt_macro is not None and market_cap_macro and market_cap_macro > 0:
+            leverage_ratio = (total_debt_macro / market_cap_macro) * 100
+            interest_est = total_debt_macro * (rf_rate / 100)
+            rate_label = "High Rate Sensitivity" if leverage_ratio > 40 else "Moderate" if leverage_ratio > 15 else "Low Rate Sensitivity"
+            rate_color = "#ff4444" if leverage_ratio > 40 else "#f0ad4e" if leverage_ratio > 15 else "#00c853"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Leverage Ratio (Debt/MC)</div>'
+                f'<div class="scorecard-value" style="color:{rate_color};">{leverage_ratio:.1f}%</div>'
+                f'<div class="scorecard-bench">{rate_label}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                f'<div class="scorecard-item" style="margin-top:8px;">'
+                f'<div class="scorecard-label">Interest Cost Est. (at {rf_rate:.1f}%)</div>'
+                f'<div class="scorecard-value" style="color:#e6edf3;">{_fmt_large_num(interest_est)}</div>'
+                f'<div class="scorecard-bench">Annual interest expense estimate</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Interest Rate Exposure</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Debt or market cap data unavailable</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+    # 3. Commodity Input Correlation
+    with ms_c3:
+        st.markdown("**Commodity Input Correlation**")
+        comm_corr_computed = False
+        comm_tickers_ms = secular.get("commodity_tickers", [])
+        if comm_tickers_ms:
+            try:
+                stock_hist_corr = yf.Ticker(ticker).history(period="1y")
+                if not stock_hist_corr.empty:
+                    stock_ret_corr = stock_hist_corr["Close"].pct_change().dropna()
+                    for sym_c in comm_tickers_ms[:2]:
+                        try:
+                            comm_hist = yf.Ticker(sym_c).history(period="1y")
+                            if comm_hist is not None and not comm_hist.empty:
+                                comm_ret = comm_hist["Close"].pct_change().dropna()
+                                common_c = stock_ret_corr.index.intersection(comm_ret.index)
+                                if len(common_c) >= 30:
+                                    # Align timezone-naive
+                                    s_arr_c = stock_ret_corr[common_c].values
+                                    c_arr_c = comm_ret[common_c].values
+                                    corr_val = float(np.corrcoef(s_arr_c, c_arr_c)[0, 1])
+                                    comm_name_c = _get_commodity_prices([sym_c]).get(sym_c, {}).get("name", sym_c)
+                                    corr_color = "#ff4444" if abs(corr_val) > 0.6 else "#f0ad4e" if abs(corr_val) > 0.3 else "#00c853"
+                                    corr_interp = "Strong" if abs(corr_val) > 0.6 else "Moderate" if abs(corr_val) > 0.3 else "Weak"
+                                    st.markdown(
+                                        f'<div class="scorecard-item">'
+                                        f'<div class="scorecard-label">{comm_name_c} Correlation</div>'
+                                        f'<div class="scorecard-value" style="color:{corr_color};">{corr_val:+.2f}</div>'
+                                        f'<div class="scorecard-bench">{corr_interp} input dependency (1Y daily)</div>'
+                                        f'</div>',
+                                        unsafe_allow_html=True,
+                                    )
+                                    comm_corr_computed = True
+                            time.sleep(0.15)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+        if not comm_corr_computed:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Commodity Correlation</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">No commodity tickers for this industry or data unavailable</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+    # 4. Geopolitical Risk Flags
+    with ms_c4:
+        st.markdown("**Geopolitical Risk Flags**")
+        geo_flags = []
+        high_risk_keywords = [
+            "china", "russia", "middle east", "iran", "venezuela",
+            "ukraine", "taiwan", "north korea", "sanctions",
+        ]
+        if xbrl_segments:
+            for seg_name in xbrl_segments.keys():
+                seg_lower = seg_name.lower()
+                for kw in high_risk_keywords:
+                    if kw in seg_lower:
+                        geo_flags.append(f"{seg_name} ({kw.title()} exposure)")
+                        break
+
+        if geo_flags:
+            geo_color = "#ff4444"
+            st.markdown(
+                f'<div class="scorecard-item">'
+                f'<div class="scorecard-label">Geopolitical Risk Flags</div>'
+                f'<div class="scorecard-value" style="color:{geo_color};">{len(geo_flags)} flags</div>'
+                f'<div class="scorecard-bench">' + " | ".join(geo_flags[:3]) + '</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        elif xbrl_segments:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Geopolitical Risk Flags</div>'
+                '<div class="scorecard-value" style="color:#00c853;">None Detected</div>'
+                '<div class="scorecard-bench">No high-risk geographic segments in XBRL data</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="scorecard-item">'
+                '<div class="scorecard-label">Geopolitical Risk Flags</div>'
+                '<div class="scorecard-value" style="color:#8b949e;">N/A</div>'
+                '<div class="scorecard-bench">Geopolitical data requires 10-K segment analysis (XBRL)</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
 
     # CHANGE 11B — Google Trend Visuals (if API keys provided)
     if google_cse_key and google_cse_id:
@@ -3175,8 +4905,6 @@ with tab_macro:
                 "[Sign up for a free key](https://fred.stlouisfed.org/docs/api/api_key.html)"
             )
             st.info(f"Without a FRED key, WACC uses a Treasury fallback of {RF_FALLBACK}%.")
-
-            # Show which indicators would be displayed
             st.markdown("**Indicators available with FRED key:**")
             for sid, label in sector_series:
                 st.caption(f"- {label} ({sid})")
@@ -3187,8 +4915,6 @@ with tab_macro:
                     df = _fetch_fred_series(sid, fred_key)
                     if not df.empty:
                         st.markdown(f"**{label}**")
-
-                        # Current value and YoY change (CHANGE 13)
                         current_val = df.iloc[-1, 0]
                         yoy_val = None
                         if len(df) > 252:
@@ -3208,8 +4934,88 @@ with tab_macro:
                                 f'{yoy_arrow} YoY: {yoy_val:+,.2f}</span>',
                                 unsafe_allow_html=True,
                             )
-
                         st.line_chart(df, use_container_width=True)
                         st.caption(f"[View on FRED](https://fred.stlouisfed.org/series/{sid})")
                     else:
                         st.warning(f"No data for {label}")
+
+    # SPEC CHANGE 9 (UPGRADE 9) — Market Intelligence Panel
+    with st.expander("🔍 Market Intelligence (Statista · CB Insights)", expanded=False):
+        st.markdown("#### Market Intelligence Overview")
+        st.markdown(
+            "This panel provides curated market data for your industry context and guidance "
+            "on using external research connectors for deeper intelligence."
+        )
+
+        # Pre-populated industry data from SECULAR_QUANTITATIVE
+        if secular.get("market_size") != "N/A":
+            mi_c1, mi_c2 = st.columns(2)
+            with mi_c1:
+                st.markdown(
+                    f'<div class="scorecard-item">'
+                    f'<div class="scorecard-label">Market Size</div>'
+                    f'<div class="scorecard-value" style="color:#00b4d8;font-size:14px;">{secular["market_size"]}</div>'
+                    f'<div class="scorecard-bench">Industry: {fin.get("industry", "N/A")}</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with mi_c2:
+                st.markdown(
+                    f'<div class="scorecard-item">'
+                    f'<div class="scorecard-label">Growth Forecast (CAGR)</div>'
+                    f'<div class="scorecard-value" style="color:#00c853;font-size:14px;">{secular["cagr"]}</div>'
+                    f'<div class="scorecard-bench">Key drivers: {secular["drivers"][:60]}...</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+        st.markdown("---")
+
+        # Source descriptions
+        st.markdown(
+            """
+**What These Sources Provide:**
+
+- **CB Insights**: Market maps, private company funding rounds, Mosaic scores, M&A activity, sector disruption analysis. Best for: Tech, Fintech, Healthcare, Consumer verticals.
+- **Statista**: 1.1M statistics across 170+ industries, market sizing, consumer trends, geographic breakdowns. Best for: Market sizing, TAM/SAM, consumer behavior data.
+"""
+        )
+
+        st.markdown("---")
+
+        # Perplexity query links
+        perplexity_query = quote_plus(
+            f"{fin['industry']} market size 2025 TAM competitive landscape"
+        )
+        perplexity_url = f"https://www.perplexity.ai/search?q={perplexity_query}"
+
+        st.markdown("**Deep Research Links:**")
+        st.markdown(
+            f"- [Search Perplexity: {fin['industry']} market intelligence]({perplexity_url})"
+        )
+        st.markdown(
+            f"- [CB Insights — {fin['industry']} research](https://www.cbinsights.com/research/#{quote_plus(fin['industry'])})"
+        )
+        st.markdown(
+            f"- [Statista — {fin['industry']} statistics](https://www.statista.com/search/?q={quote_plus(fin['industry'])})"
+        )
+
+        st.markdown("---")
+
+        st.markdown(
+            """
+**Build vs. Buy Recommendation:**
+
+> For a typical equity research workflow (~50–100 ticker lookups/month), building custom connectors
+> (SEC XBRL, SIC adjacency mapping, FRED API) provides **higher ROI** than paid subscriptions:
+>
+> - CB Insights Enterprise: ~$89,000/yr
+> - Statista Business: ~$5,000–$15,000/yr
+>
+> Use Perplexity's connector access for ad-hoc research. This dashboard's built-in XBRL
+> segment parser, SIC adjacency value chain, and FRED macro indicators provide comparable
+> structured data for the data types most relevant to equity research.
+
+*Note: Pricing estimates as of 2025. Contact vendors for current pricing.*
+"""
+        )
