@@ -334,6 +334,17 @@ body, .dash-application {
 ._dash-loading { background: var(--bg-base) !important; }
 .dash-spinner { border-color: var(--narwhal-orange) !important; border-top-color: transparent !important; }
 
+/* Prevent loading overlay from blocking header interactions (ticker input) */
+._dash-loading-callback,
+._dash-loading {
+  pointer-events: none !important;
+}
+
+/* Keep header above any loading UI */
+#narwhal-header {
+  z-index: 2000;
+}
+
 /* ── Scrollbar ── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg-base); }
