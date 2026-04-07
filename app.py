@@ -3843,7 +3843,7 @@ with tab_comp:
         _section_header("Value Chain Position", source="SIC adjacency mapping")
         sic_code = _get_sic_code(ticker)
         value_chain = _build_value_chain(sic_code, fin.get("industry", ""), fin.get("sector", ""), ticker)
-        if value_chain.get("found"):
+        if value_chain and value_chain.get("upstream") or value_chain.get("downstream"):
             vc_label = value_chain.get("label", fin.get("industry", ticker))
             upstream_items = value_chain.get("upstream", [])
             downstream_items = value_chain.get("downstream", [])
