@@ -3838,22 +3838,30 @@ with tab_comp:
         else:
             st.info("Insufficient price history for relative performance chart.")
 
-        # SPEC CHANGE 5 (UPGRADE 7) — Value Chain Map
-        st.markdown("---")
-        _section_header("Value Chain Position", source="SIC adjacency mapping")
-        sic_code = _get_sic_code(ticker)
-        value_chain = _build_value_chain(sic_code, fin.get("industry", ""), fin.get("sector", ""), ticker)
-        if value_chain and value_chain.get("upstream") or value_chain.get("downstream"):
-            vc_label = value_chain.get("label", fin.get("industry", ticker))
-            upstream_items = value_chain.get("upstream", [])
-            downstream_items = value_chain.get("downstream", [])
+            # SPEC CHANGE 5 (UPGRADE 7) — Value Chain Map
+            st.markdown("---")
+            _section_header("Value Chain Position", source="SIC adjacency mapping")
+            sic_code = _get_sic_code(ticker)
+            value_chain = _build_value_chain(sic_code, fin.get("industry", ""), fin.get("sector", ""), ticker)
+            if value_chain and (value_chain.get("upstream") or value_chain.get("downstream")):
+                vc_label = value_chain.get("center", fin.get("industry", ticker))
+                upstream_items = value_chain.get("upstream", [])
+                downstream_items = value_chain.get("downstream", [])
 
-            vc_html = '<div style="background:var(--bg-surface);border:1px solid var(--border-accent);border-radius:8px;padding:16px;margin-bottom:16px;">'
-            vc_html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">'
+                vc_html = '<div style="background:var(--bg-surface);border:1px solid var(--border-accent);border-radius:8px;padding:16px;margin-bottom:16px;">'
+                vc_html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">'
 
-            # Upstream
-            if upstream_items:
-                vc_html += '<div style="flex:1;min-width:180px;">'
+                # Upstream
+                if upstream_items:
+                    vc_html += '<div style="flex:1;min-width:180px;">'
+                    vc_html += '<div style="color:#8b949e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">UPSTREAM SUPPLIERS</div>'
+                    for item in upstream_items[:4]:
+                        vc_html += (
+                            f'<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:4px;'
+                            f'padding:5px 10px;margin-bottom:4px;font-family:JetBrains Mono,monospace;font-size:12px;color:#e6edf3;">'
+                            f'{item}</div>'
+                        )
+                    vc_html += '</div>'
                 vc_html += '<div style="color:#8b949e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">UPSTREAM SUPPLIERS</div>'
                 for item in upstream_items[:4]:
                     vc_html += (
