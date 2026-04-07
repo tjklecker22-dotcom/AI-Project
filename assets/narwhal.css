@@ -63,22 +63,32 @@ body, .dash-application {
   align-items: center;
   gap: 8px;
 }
-#narwhal-header input#ticker-input {
-  background: rgba(0,0,0,0.25);
-  border: 1px solid rgba(255,255,255,0.3);
+#narwhal-header input#ticker-input,
+#ticker-input,
+input[id="ticker-input"] {
+  background: rgba(0,0,0,0.25) !important;
+  border: 1px solid rgba(255,255,255,0.3) !important;
   color: #fff !important;
   caret-color: #fff !important;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 5px 12px;
-  border-radius: 6px;
-  width: 100px;
-  text-transform: uppercase;
-  outline: none;
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  padding: 5px 12px !important;
+  border-radius: 6px !important;
+  width: 100px !important;
+  text-transform: uppercase !important;
+  outline: none !important;
 }
-#narwhal-header input#ticker-input::placeholder { color: rgba(255,255,255,0.5); }
-#narwhal-header input#ticker-input:focus { border-color: rgba(255,255,255,0.7); }
+#narwhal-header input#ticker-input::placeholder,
+#ticker-input::placeholder,
+input[id="ticker-input"]::placeholder { 
+  color: rgba(255,255,255,0.5) !important; 
+}
+#narwhal-header input#ticker-input:focus,
+#ticker-input:focus,
+input[id="ticker-input"]:focus { 
+  border-color: rgba(255,255,255,0.7) !important; 
+}
 #narwhal-header .search-btn {
   background: rgba(0,0,0,0.2);
   border: 1px solid rgba(255,255,255,0.3);

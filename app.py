@@ -32,6 +32,7 @@ app = dash.Dash(
     suppress_callback_exceptions=True,
     meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
 )
+app.css.config.serve_locally = True
 server = app.server  # Expose Flask server for Gunicorn/deployment
 cache.init_app(server)
 
