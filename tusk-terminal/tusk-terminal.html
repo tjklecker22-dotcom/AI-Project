@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tusk Terminal — Deep-Dive Equity Research</title>
+  <meta name="description" content="Tusk Terminal: Professional equity research dashboard by Narwhal Capital Management. Multi-tab analysis covering overview, competition, management, Porter's Five Forces, and macro.">
+  <meta property="og:title" content="Tusk Terminal — Deep-Dive Equity Research">
+  <meta property="og:description" content="Professional equity research terminal for Narwhal Capital Management analysts.">
+  <meta property="og:type" content="website">
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <!-- ApexCharts (for candlestick) -->
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.46.0/dist/apexcharts.min.js"></script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link rel="stylesheet" href="css/style.css">
+
+  <style>
+    /* Print styles for PDF export */
+    @media print {
+      #sidebar { display: none !important; }
+      .dashboard { grid-template-columns: 1fr !important; }
+      #tab-bar, #header { position: static !important; }
+      .tab-panel { display: block !important; }
+      body { overflow: auto !important; height: auto !important; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="dashboard">
+
+  <!-- ============================================================
+       SIDEBAR
+       ============================================================ -->
+  <aside id="sidebar">
+
+    <!-- Logo -->
+    <div class="sidebar-logo">
+      <img src="assets/narwhal-logo.png" alt="Narwhal Capital Management" />
+      <span class="sidebar-app-name">Tusk Terminal</span>
+      <span class="sidebar-tagline">Deep-Dive Equity Research</span>
+    </div>
+
+    <!-- Ticker Input -->
+    <div class="sidebar-section">
+      <label class="sidebar-label" for="ticker-input">Ticker</label>
+      <div class="ticker-input-wrap">
+        <input
+          id="ticker-input"
+          class="input-field"
+          type="text"
+          placeholder="e.g. LIN"
+          maxlength="8"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+        />
+      </div>
+    </div>
+
+    <!-- API Keys -->
+    <div class="sidebar-section">
+      <div class="api-keys-toggle" id="keys-toggle">
+        <span>API Keys</span>
+        <span class="toggle-arrow">▼</span>
+      </div>
+
+      <div class="api-keys-body" id="keys-body">
+        <div id="key-error" style="display:none;font-size:var(--text-xs);color:var(--color-negative);padding:var(--space-2) 0"></div>
+
+        <div class="key-field-group">
+          <label class="key-field-label" for="key-fmp">
+            FMP Key <span class="required">*</span>
+          </label>
+          <input id="key-fmp" class="input-field key-input" type="password" placeholder="financialmodelingprep.com" autocomplete="off" />
+        </div>
+
+        <div class="key-field-group">
+          <label class="key-field-label" for="key-fred">
+            FRED Key <span class="optional">(macro tab)</span>
+          </label>
+          <input id="key-fred" class="input-field key-input" type="password" placeholder="fred.stlouisfed.org" autocomplete="off" />
+        </div>
+
+        <div class="key-field-group">
+          <label class="key-field-label" for="key-news">
+            News API <span class="optional">(optional)</span>
+          </label>
+          <input id="key-news" class="input-field key-input" type="password" placeholder="newsapi.org" autocomplete="off" />
+        </div>
+
+        <div class="key-field-group">
+          <label class="key-field-label" for="key-gcs">
+            Google CSE Key <span class="optional">(optional · industry research)</span>
+          </label>
+          <input id="key-gcs" class="input-field key-input" type="password" placeholder="Google Custom Search API key" autocomplete="off" />
+        </div>
+
+        <div class="key-field-group">
+          <label class="key-field-label" for="key-gcs-cx">
+            Google CSE ID <span class="optional">(optional · cx= value)</span>
+          </label>
+          <input id="key-gcs-cx" class="input-field key-input" type="text" placeholder="cx: xxxxxxxxxxxxxxxxx" autocomplete="off" />
+        </div>
+
+        <div class="key-field-group">
+          <label class="key-field-label" for="key-llm">
+            LLM API <span class="optional">(optional · Porter's/Macro AI)</span>
+          </label>
+          <input id="key-llm" class="input-field key-input" type="password" placeholder="sk-... or gemini:AIza..." autocomplete="off" />
+          <span style="font-size:10px;color:var(--color-text-faint);line-height:1.4">Prefix with <code style="color:var(--color-primary)">gemini:</code> for Gemini. Default: OpenAI gpt-4o-mini.</span>
+        </div>
+      </div>
+
+      <!-- Keys Configured Badge -->
+      <div class="keys-configured" id="keys-configured" style="display:none">
+        <span>🔑</span>
+        <span>Keys configured</span>
+        <button id="reset-keys">Reset</button>
+      </div>
+    </div>
+
+    <!-- Dive In Button -->
+    <button class="btn-primary" id="dive-in-btn">
+      <svg class="tusk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M5 12h14M12 5l7 7-7 7"/>
+      </svg>
+      Dive In
+    </button>
+
+    <!-- Watchlist -->
+    <div class="watchlist">
+      <span class="sidebar-label">Watchlist</span>
+      <div class="watchlist-items" id="watchlist-items">
+        <div class="faint" style="font-size:var(--text-xs);padding:var(--space-2)">Search a ticker to get started</div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ============================================================
+       MAIN CONTENT
+       ============================================================ -->
+  <main id="main">
+
+    <!-- ---- Hero (Landing State) ---- -->
+    <div id="hero" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-12);background:radial-gradient(ellipse at 50% 60%, rgba(200,121,61,0.06) 0%, transparent 70%)">
+      <img src="assets/narwhal-logo.png" alt="Narwhal Capital Management" class="hero-logo" />
+      <div style="text-align:center">
+        <h1 class="hero-title">TUSK <span style="color:var(--color-primary)">TERMINAL</span></h1>
+        <div class="hero-tagline">Deep-Dive Equity Research</div>
+      </div>
+      <div style="text-align:center;max-width:420px;font-size:var(--text-xs);color:var(--color-text-faint);line-height:1.7">
+        Enter a ticker and your FMP API key in the sidebar,<br>
+        then click <strong style="color:var(--color-primary)">Dive In</strong> to launch the full research dashboard.
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:var(--space-4);max-width:520px;width:100%">
+        <div style="text-align:center;padding:var(--space-3);background:var(--color-surface-2);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md)"><div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text-muted)">Overview</div></div>
+        <div style="text-align:center;padding:var(--space-3);background:var(--color-surface-2);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md)"><div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text-muted)">Competition</div></div>
+        <div style="text-align:center;padding:var(--space-3);background:var(--color-surface-2);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md)"><div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text-muted)">Management</div></div>
+        <div style="text-align:center;padding:var(--space-3);background:var(--color-surface-2);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md)"><div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text-muted)">Porter's</div></div>
+        <div style="text-align:center;padding:var(--space-3);background:var(--color-surface-2);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md)"><div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text-muted)">Macro</div></div>
+      </div>
+    </div>
+
+    <!-- ---- Dashboard State ---- -->
+    <div id="dash-main" style="display:none;flex-direction:column;height:100%;overflow:hidden">
+
+      <!-- Header Bar -->
+      <header id="header">
+        <!-- Mobile sidebar toggle -->
+        <button id="mobile-sidebar-toggle" style="display:none;padding:var(--space-2);color:var(--color-text-muted);margin-right:var(--space-2)" aria-label="Toggle sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+
+        <div class="header-company">
+          <div class="header-ticker num" id="header-ticker">—</div>
+          <div class="header-name" id="header-name">—</div>
+        </div>
+
+        <div class="header-price-block">
+          <div class="header-price num" id="header-price">—</div>
+          <div class="header-change num" id="header-change"></div>
+        </div>
+
+        <canvas id="header-sparkline" class="header-sparkline" width="80" height="28"></canvas>
+
+        <div class="header-actions">
+          <div class="market-status closed" id="market-status">Market Closed</div>
+          <button class="header-btn" id="copy-kpi-btn" onclick="App.copyKPISummary()" title="Copy KPI summary to clipboard">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            Copy KPIs
+          </button>
+          <button class="header-btn" id="refresh-all" title="Refresh all data">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 .49-3.68"></path></svg>
+            Refresh
+          </button>
+          <button class="header-btn" onclick="App.exportTabPDF()" title="Export tab as PDF">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Export PDF
+          </button>
+        </div>
+      </header>
+
+      <!-- Tab Bar -->
+      <nav id="tab-bar">
+        <button class="tab-btn active" data-tab="overview">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Overview
+        </button>
+        <button class="tab-btn" data-tab="competition">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          Competition
+        </button>
+        <button class="tab-btn" data-tab="management">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Management
+        </button>
+        <button class="tab-btn" data-tab="porters">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/></svg>
+          Porter's
+        </button>
+        <button class="tab-btn" data-tab="macro">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
+          Macro
+        </button>
+      </nav>
+
+      <!-- Tab Content -->
+      <div id="tab-content" class="visible">
+        <div id="tab-overview"    class="tab-panel active"></div>
+        <div id="tab-competition" class="tab-panel"></div>
+        <div id="tab-management"  class="tab-panel"></div>
+        <div id="tab-porters"     class="tab-panel"></div>
+        <div id="tab-macro"       class="tab-panel"></div>
+      </div>
+
+    </div><!-- end dash-main -->
+
+  </main>
+</div>
+
+<!-- JS Modules (load order matters) -->
+<script src="js/utils.js"></script>
+<script src="js/api.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/tabs/overview.js"></script>
+<script src="js/tabs/competition.js"></script>
+<script src="js/tabs/management.js"></script>
+<script src="js/tabs/porters.js"></script>
+<script src="js/tabs/macro.js"></script>
+<script src="js/app.js"></script>
+
+<script>
+  // Mobile sidebar: show toggle on small screens
+  (function() {
+    const toggle = document.getElementById('mobile-sidebar-toggle');
+    if (window.innerWidth <= 768 && toggle) toggle.style.display = 'flex';
+    window.addEventListener('resize', () => {
+      if (toggle) toggle.style.display = window.innerWidth <= 768 ? 'flex' : 'none';
+    });
+  })();
+
+  // Tab bar click routing (also handled in app.js, but adds direct binding here)
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      this.classList.add('active');
+    });
+  });
+</script>
+
+<script data-pplx-inline-edit>
+(function(){
+  if(window===window.top)return;
+  function inlineAll(orig,clone){
+    if(orig.nodeType!==1)return;
+    try{
+      var cs=getComputedStyle(orig);
+      var t='';
+      for(var i=0;i<cs.length;i++){t+=cs[i]+':'+cs.getPropertyValue(cs[i])+';';}
+      clone.style.cssText=t;
+    }catch(e){}
+    var oc=orig.children,cc=clone.children;
+    for(var j=0;j<oc.length&&j<cc.length;j++){inlineAll(oc[j],cc[j]);}
+  }
+  function stripExternal(clone){
+    var imgs=clone.querySelectorAll('img');
+    for(var i=0;i<imgs.length;i++){
+      var s=imgs[i].getAttribute('src');
+      if(s&&!s.startsWith('data:'))imgs[i].removeAttribute('src');
+    }
+    var all=clone.querySelectorAll('*');
+    for(var i=0;i<all.length;i++){
+      var st=all[i].style.cssText;
+      if(st&&st.indexOf('url(')>=0){
+        all[i].style.cssText=st.replace(/url\(["']?(?!data:)[^)"']*["']?\)/gi,'none');
+      }
+    }
+  }
+  window.addEventListener('message',function(e){
+    if(!e.data||e.data.type!=='INLINE_EDIT_CAPTURE_REQUEST')return;
+    var scrollX=window.scrollX||window.pageXOffset||0;
+    var scrollY=window.scrollY||window.pageYOffset||0;
+    var w=window.innerWidth,h=window.innerHeight;
+    try{
+      var clone=document.documentElement.cloneNode(true);
+      var rm=clone.querySelectorAll('script,link[rel="stylesheet"],style');
+      for(var i=0;i<rm.length;i++){rm[i].remove();}
+      inlineAll(document.documentElement,clone);
+      stripExternal(clone);
+      var html=new XMLSerializer().serializeToString(clone);
+      var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'">'
+        +'<foreignObject width="100%" height="100%">'
+        +'<div xmlns="http://www.w3.org/1999/xhtml" style="width:'+w+'px;height:'+h+'px;overflow:hidden">'
+        +'<div style="transform:translate(-'+scrollX+'px,-'+scrollY+'px);transform-origin:top left">'
+        +html+'</div></div></foreignObject></svg>';
+      var svgUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+      var img=new Image();
+      img.onload=function(){
+        var c=document.createElement('canvas');c.width=w;c.height=h;
+        c.getContext('2d').drawImage(img,0,0);
+        window.parent.postMessage({type:'INLINE_EDIT_SCREENSHOT_RESULT',dataUrl:c.toDataURL('image/png'),scrollX:scrollX,scrollY:scrollY},'*');
+      };
+      img.onerror=function(){
+        window.parent.postMessage({type:'INLINE_EDIT_SCREENSHOT_RESULT',dataUrl:null,scrollX:scrollX,scrollY:scrollY},'*');
+      };
+      img.src=svgUrl;
+    }catch(err){
+      window.parent.postMessage({type:'INLINE_EDIT_SCREENSHOT_RESULT',dataUrl:null,scrollX:scrollX,scrollY:scrollY},'*');
+    }
+  });
+})();
+</script></body>
+</html>
