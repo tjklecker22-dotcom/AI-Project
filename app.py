@@ -62,12 +62,11 @@ def update_clock(_):
 @app.callback(
     Output("page-content", "children"),
     Input("analyze-btn",  "n_clicks"),
-    Input("ticker-input", "n_submit"),
     State("ticker-input", "value"),
     prevent_initial_call=False,
 )
 @cache.memoize(timeout=3600)
-def render_page(n_clicks, n_submit, ticker_value):
+def render_page(n_clicks, ticker_value):
     ticker = (ticker_value or "AMRZ").upper().strip()
 
     # Fetch all data

@@ -13,9 +13,9 @@ def build_header() -> html.Div:
         ]),
         # Center: ticker input
         html.Div(className="ticker-input-wrap", children=[
-            dcc.Input(id="ticker-input", type="text", value="AMRZ",
-                      placeholder="Ticker…", debounce=True,
-                      maxLength=10, className=""),
+            html.Input(id="ticker-input", type="text", value="AMRZ",
+                       placeholder="Ticker…", maxLength=10,
+                       style={"textTransform": "uppercase"}),
             html.Button("Analyze", id="analyze-btn", className="search-btn"),
         ]),
         # Right: timestamp + watermark
