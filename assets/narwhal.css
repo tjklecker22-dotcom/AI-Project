@@ -16,24 +16,28 @@
   --down:  #F85149;
   --down-dim: rgba(248,81,73,0.15);
   --flat:  #8B949E;
-  --accent-teal: #1B6CA8;
-  --accent-sand: #C9A96E;
   --yellow: #F0AD4E;
+  --accent-teal: #1B6CA8;
+  --sidebar-width: 220px;
+  --header-height: 52px;
 }
 
-/* ── App Shell ── */
+/* ── Reset ── */
+*, *::before, *::after { box-sizing: border-box; }
+
 body, .dash-application {
   background-color: var(--bg-base) !important;
   color: var(--text-primary) !important;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
   margin: 0;
+  padding: 0;
 }
 
-/* ── Header Bar ── */
+/* ── Header ── */
 #narwhal-header {
   background-color: var(--narwhal-orange);
   padding: 0 24px;
-  height: 52px;
+  height: var(--header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -58,69 +62,183 @@ body, .dash-application {
   letter-spacing: 0.3px;
   white-space: nowrap;
 }
-#narwhal-header .ticker-input-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: auto !important;
-  position: relative;
-  z-index: 1001;
-}
-#narwhal-header input#ticker-input,
-#ticker-input,
-input[id="ticker-input"] {
-  background: rgba(0,0,0,0.25) !important;
-  border: 1px solid rgba(255,255,255,0.3) !important;
-  color: #fff !important;
-  caret-color: #fff !important;
-  font-family: 'JetBrains Mono', monospace !important;
-  font-size: 14px !important;
-  font-weight: 600 !important;
-  padding: 5px 12px !important;
-  border-radius: 6px !important;
-  width: 100px !important;
-  text-transform: uppercase !important;
-  outline: none !important;
-  pointer-events: auto !important;
-  position: relative !important;
-  z-index: 1002 !important;
-}
-#narwhal-header input#ticker-input::placeholder,
-#ticker-input::placeholder,
-input[id="ticker-input"]::placeholder { 
-  color: rgba(255,255,255,0.5) !important; 
-}
-#narwhal-header input#ticker-input:focus,
-#ticker-input:focus,
-input[id="ticker-input"]:focus { 
-  border-color: rgba(255,255,255,0.7) !important; 
-}
-#narwhal-header .search-btn {
-  background: rgba(0,0,0,0.2);
-  border: 1px solid rgba(255,255,255,0.3);
-  color: #fff;
-  padding: 5px 14px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  font-family: 'Inter', sans-serif;
-  transition: background 0.15s;
-}
-#narwhal-header .search-btn:hover { background: rgba(0,0,0,0.35); }
 #narwhal-header .header-right {
   display: flex;
   align-items: center;
   gap: 16px;
-  color: rgba(255,255,255,0.8);
+  color: rgba(255,255,255,0.85);
   font-size: 12px;
   font-family: 'JetBrains Mono', monospace;
 }
 
-/* ── Main Content ── */
+/* ── App body: sidebar + main ── */
+#app-body {
+  display: flex;
+  min-height: calc(100vh - var(--header-height));
+}
+
+/* ── Sidebar ── */
+#sidebar {
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-width);
+  background: var(--bg-surface);
+  border-right: 1px solid var(--bg-border);
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  position: sticky;
+  top: var(--header-height);
+  height: calc(100vh - var(--header-height));
+  overflow-y: auto;
+}
+
+.sidebar-section {
+  margin-bottom: 20px;
+}
+
+.sidebar-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+  font-family: 'Inter', sans-serif;
+  margin-bottom: 8px;
+}
+
+/* ── Ticker input in sidebar ── */
+.sidebar-ticker-input,
+#ticker-input {
+  display: block;
+  width: 100%;
+  background: var(--bg-raised) !important;
+  border: 1px solid var(--bg-border) !important;
+  color: var(--text-primary) !important;
+  caret-color: var(--narwhal-orange) !important;
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  padding: 8px 12px !important;
+  border-radius: 6px !important;
+  text-transform: uppercase !important;
+  outline: none !important;
+  margin-bottom: 10px;
+  transition: border-color 0.15s;
+  cursor: text !important;
+  pointer-events: auto !important;
+}
+.sidebar-ticker-input:focus,
+#ticker-input:focus {
+  border-color: var(--narwhal-orange) !important;
+  background: var(--bg-base) !important;
+}
+.sidebar-ticker-input::placeholder,
+#ticker-input::placeholder {
+  color: var(--text-muted) !important;
+  text-transform: none !important;
+  font-weight: 400 !important;
+}
+
+/* ── Analyze button ── */
+.sidebar-analyze-btn {
+  display: block;
+  width: 100%;
+  background: var(--narwhal-orange);
+  border: none;
+  color: #fff;
+  padding: 9px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: 'Inter', sans-serif;
+  letter-spacing: 0.3px;
+  transition: background 0.15s;
+}
+.sidebar-analyze-btn:hover { background: var(--narwhal-orange-hover); }
+
+/* ── Example chips ── */
+.sidebar-hint { margin-top: 4px; }
+.sidebar-hint-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: 'Inter', sans-serif;
+  display: block;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 600;
+}
+.sidebar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sidebar-chip {
+  background: var(--bg-raised);
+  border: 1px solid var(--bg-border);
+  color: var(--text-secondary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.sidebar-chip:hover {
+  background: var(--narwhal-orange-dim);
+  border-color: var(--narwhal-orange);
+  color: var(--narwhal-orange);
+}
+
+.sidebar-divider {
+  border: none;
+  border-top: 1px solid var(--bg-border);
+  margin: 4px 0 16px 0;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.sidebar-footer-text {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: 'Inter', sans-serif;
+  line-height: 1.5;
+}
+
+/* ── Main content area ── */
 #main-content {
+  flex: 1;
   padding: 16px 24px;
-  min-height: calc(100vh - 52px);
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+/* ── Welcome screen ── */
+.welcome-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 24px;
+  text-align: center;
+}
+.welcome-title {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-family: 'Inter', sans-serif;
+  margin: 0 0 12px 0;
+}
+.welcome-sub {
+  font-size: 14px;
+  color: var(--text-secondary);
+  font-family: 'Inter', sans-serif;
+  margin: 0;
 }
 
 /* ── Tabs ── */
@@ -130,25 +248,6 @@ input[id="ticker-input"]:focus {
   display: flex;
   padding: 0;
   margin-bottom: 16px;
-}
-.custom-tab {
-  padding: 8px 18px;
-  font-family: 'Inter', sans-serif;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: none;
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-.custom-tab:hover { color: var(--text-primary); }
-.custom-tab--selected {
-  color: var(--narwhal-orange) !important;
-  border-bottom-color: var(--narwhal-orange) !important;
-  font-weight: 600;
 }
 
 /* ── Section Headers ── */
@@ -258,7 +357,7 @@ input[id="ticker-input"]:focus {
 .badge-muted  { background: var(--bg-raised); color: var(--text-secondary); }
 .badge-yellow { background: rgba(240,173,78,0.15); color: var(--yellow); }
 
-/* ── Tables (AgGrid override) ── */
+/* ── Tables (AgGrid) ── */
 .ag-theme-alpine-dark .ag-root-wrapper {
   background-color: var(--bg-surface) !important;
   border: 1px solid var(--bg-border) !important;
@@ -327,7 +426,7 @@ input[id="ticker-input"]:focus {
 /* ── Insider rows ── */
 .insider-buy  { background: var(--up-dim);   border-left: 3px solid var(--up);   padding: 8px 12px; margin: 4px 0; border-radius: 4px; }
 .insider-sell { background: var(--down-dim); border-left: 3px solid var(--down); padding: 8px 12px; margin: 4px 0; border-radius: 4px; }
-.insider-row { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.insider-row  { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 
 /* ── Cluster cards ── */
 .cluster-bullish { background: var(--up-dim);   border-left: 3px solid var(--up);    padding: 12px 16px; margin: 6px 0; border-radius: 6px; }
@@ -347,127 +446,16 @@ input[id="ticker-input"]:focus {
 .score-pass { color: var(--up); font-weight: 600; }
 .score-fail { color: var(--down); font-weight: 600; }
 
-/* ── Loading spinner ── */
-._dash-loading { background: var(--bg-base) !important; }
-.dash-spinner { border-color: var(--narwhal-orange) !important; border-top-color: transparent !important; }
-
-/* ── Loading overlay: must never overlap the sticky header ── */
-/* All Dash-generated loading overlay and spinner wrappers */
-._dash-loading-callback,
-._dash-loading,
-.dash-loading,
-.dash-spinner-container,
-[data-dash-is-loading],
-#page-loading {
-  z-index: 500 !important;
-  /* Allow clicks to pass through the invisible overlay */
-  pointer-events: none !important;
-}
-/* Re-enable pointer events on the actual spinner so it renders correctly */
-._dash-loading-callback > *,
-.dash-spinner {
-  pointer-events: none !important;
-}
-
-/* Keep header well above any loading UI */
-#narwhal-header {
-  z-index: 2000 !important;
-  position: sticky !important;
-}
-/* Ensure ticker input and analyze button are always interactive */
-#narwhal-header input#ticker-input,
-#narwhal-header .search-btn {
-  position: relative;
-  z-index: 2100;
-  pointer-events: auto !important;
-}
-
-/* ── Scrollbar ── */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: var(--bg-base); }
-::-webkit-scrollbar-thumb { background: var(--bg-border); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
-
-/* ── Responsive ── */
-@media (max-width: 1100px) {
-  .kpi-grid { grid-template-columns: repeat(3, 1fr); }
-}
-@media (max-width: 768px) {
-  #main-content { padding: 12px; }
-  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-  #narwhal-header .brand-text { display: none; }
-}
-
-/* ════════════════════════════════════════════════════════════
-   NARWHAL BRANDING ENHANCEMENTS
-   ════════════════════════════════════════════════════════════ */
-
-/* ── Input prefix icon ── */
-.ticker-input-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  /* Side-shifted right to clear any residual central overlays */
-  margin-left: 40px;
-}
-.ticker-prefix-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0,0,0,0.30);
-  border: 1px solid rgba(255,255,255,0.3);
-  border-right: none;
-  border-radius: 6px 0 0 6px;
-  padding: 5px 8px;
-  height: 32px;
-  box-sizing: border-box;
-  pointer-events: none;
-  z-index: 2200;
-  position: relative;
-}
-/* Adjust input to connect flush with prefix icon */
-#narwhal-header .dash-input input,
-#narwhal-header input#ticker-input,
-#ticker-input,
-input[id="ticker-input"] {
-  border-radius: 0 6px 6px 0 !important;
-  border-left: none !important;
-}
-
-/* ── Search button narwhal silhouette ── */
-#narwhal-header .search-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-#narwhal-header .search-btn svg {
-  flex-shrink: 0;
-}
-
-/* ── Background narwhal watermark ── */
-#narwhal-watermark {
-  position: fixed;
-  bottom: 5vh;
-  right: 5vw;
-  opacity: 1;
-  pointer-events: none;
-  z-index: 0;
-  user-select: none;
-}
-
-/* ── Swimming narwhal loader ── */
+/* ── Loading bar ── */
 #narwhal-loading-bar {
   display: none;
   flex-direction: column;
   align-items: center;
   padding: 50px 0 30px 0;
-  position: relative;
-  z-index: 10;
   pointer-events: none;
 }
 .narwhal-swim-track {
-  width: min(600px, 90vw);
+  width: min(600px, 90%);
   height: 60px;
   position: relative;
   overflow: hidden;
@@ -480,7 +468,6 @@ input[id="ticker-input"] {
   top: 50%;
   transform: translateY(-50%);
   animation: narwhal-swim 2.4s cubic-bezier(0.4,0,0.6,1) infinite;
-  will-change: transform, left;
 }
 @keyframes narwhal-swim {
   0%   { left: -100px; transform: translateY(-50%) scaleY(1); }
@@ -488,26 +475,6 @@ input[id="ticker-input"] {
   50%  { left: calc(100% + 20px); transform: translateY(-50%) scaleY(1); }
   51%  { left: -100px; }
   100% { left: -100px; transform: translateY(-50%) scaleY(1); }
-}
-/* Water ripple trail */
-.narwhal-swim-track::after {
-  content: '';
-  position: absolute;
-  bottom: 4px;
-  left: 0; right: 0;
-  height: 4px;
-  background: linear-gradient(90deg,
-    transparent 0%,
-    rgba(200,113,34,0.15) 30%,
-    rgba(200,113,34,0.4) 60%,
-    rgba(200,113,34,0.15) 85%,
-    transparent 100%
-  );
-  animation: ripple-shift 2.4s linear infinite;
-}
-@keyframes ripple-shift {
-  0%   { background-position: -600px 0; }
-  100% { background-position: 600px 0; }
 }
 .narwhal-loading-label {
   margin-top: 16px;
@@ -523,25 +490,41 @@ input[id="ticker-input"] {
   50%       { opacity: 1.0; }
 }
 
-/* ── Critical z-index fix: dcc.Input wrapper must not clip or cover ── */
-#narwhal-header .dash-input {
-  position: relative !important;
-  z-index: 2200 !important;
-  pointer-events: auto !important;
-}
-#narwhal-header .dash-input input {
-  position: relative !important;
-  z-index: 2200 !important;
-  pointer-events: auto !important;
-  cursor: text !important;
-}
-
-/* ── Ensure NO loading overlay can sit above header ── */
+/* ── Dash loading overlay — never block sidebar ── */
 ._dash-loading-callback,
 ._dash-loading,
 .dash-loading,
 [data-dash-is-loading="true"] {
-  z-index: 10 !important;
+  z-index: 5 !important;
   pointer-events: none !important;
-  top: 52px !important;   /* push below sticky header height */
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-base); }
+::-webkit-scrollbar-thumb { background: var(--bg-border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* ── Responsive ── */
+@media (max-width: 900px) {
+  :root { --sidebar-width: 180px; }
+}
+@media (max-width: 640px) {
+  #app-body { flex-direction: column; }
+  #sidebar {
+    width: 100%;
+    min-width: unset;
+    position: static;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    padding: 12px 16px;
+    gap: 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--bg-border);
+  }
+  .sidebar-section { margin-bottom: 0; }
+  .sidebar-footer { display: none; }
+  #narwhal-header .brand-text { display: none; }
 }

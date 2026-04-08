@@ -1,14 +1,7 @@
-"""Top-level Dash layout — header + tab container."""
+"""Top-level Dash layout — header + sidebar + main content."""
 import base64
 from dash import html, dcc
 from components.header import build_header
-
-# ---------------------------------------------------------------------------
-# SVG assets embedded as base64 data URIs.
-# Dash 4.x removed dangerouslySetInnerHTML from html.Div, so we embed SVGs
-# as <img src="data:image/svg+xml;base64,..."> instead.  This is fully
-# equivalent visually and works across all Dash versions.
-# ---------------------------------------------------------------------------
 
 _NARWHAL_LOADER_SVG_RAW = (
     '<svg id="narwhal-loader-svg" xmlns="http://www.w3.org/2000/svg"'
@@ -25,67 +18,96 @@ _NARWHAL_LOADER_SVG_RAW = (
     '</svg>'
 )
 
-_NARWHAL_WATERMARK_SVG_RAW = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"'
-    ' width="400" height="200">'
-    '<ellipse cx="230" cy="100" rx="140" ry="70" fill="rgba(200,113,34,0.04)"/>'
-    '<polygon points="90,100 10,82 90,96" fill="rgba(200,113,34,0.04)"/>'
-    '<polygon points="370,100 400,50 400,150" fill="rgba(200,113,34,0.04)"/>'
-    '<polygon points="190,30 160,0 145,30" fill="rgba(200,113,34,0.04)"/>'
-    '<circle cx="155" cy="82" r="10" fill="rgba(200,113,34,0.04)"/>'
-    '</svg>'
-)
-
 
 def _svg_data_uri(svg_raw: str) -> str:
-    """Return a base64-encoded data URI for an inline SVG string."""
     return "data:image/svg+xml;base64," + base64.b64encode(svg_raw.encode()).decode()
 
 
-_LOADER_SRC    = _svg_data_uri(_NARWHAL_LOADER_SVG_RAW)
-_WATERMARK_SRC = _svg_data_uri(_NARWHAL_WATERMARK_SVG_RAW)
+_LOADER_SRC = _svg_data_uri(_NARWHAL_LOADER_SVG_RAW)
 
 
 def build_layout() -> html.Div:
-    return html.Div([
-        # Header bar (sticky, z-index 2000 in CSS)
+    return html.Div(id="app-shell", children=[
+        # ── Sticky header bar ─────────────────────────────────────────────
         build_header(),
 
-        # Hidden store for fetched data (JSON-serialised summary)
-        dcc.Store(id="ticker-store", storage_type="session"),
+        # ── Body: sidebar + main ──────────────────────────────────────────
+        html.Div(id="app-body", children=[
 
-        # Watermark — positioned behind everything, pointer-events:none
-        html.Div(
-            id="narwhal-watermark",
-            children=html.Img(
-                src=_WATERMARK_SRC,
-                style={"width": "400px", "height": "200px", "display": "block"},
-                alt="",
-            ),
-        ),
-
-        # Main content area — no dcc.Loading wrapper to prevent overlay blocking
-        html.Div(id="main-content", children=[
-
-            # Custom narwhal loading bar — shown/hidden via callback
-            html.Div(id="narwhal-loading-bar", children=[
-                html.Div(className="narwhal-swim-track", children=[
-                    html.Div(
-                        className="narwhal-swimmer",
-                        children=html.Img(
-                            src=_LOADER_SRC,
-                            style={"width": "90px", "height": "40px", "display": "block"},
-                            alt="",
-                        ),
+            # ── Sidebar ──────────────────────────────────────────────────
+            html.Div(id="sidebar", children=[
+                html.Div(className="sidebar-section", children=[
+                    html.Label("Ticker Symbol", className="sidebar-label"),
+                    dcc.Input(
+                        id="ticker-input",
+                        type="text",
+                        value="",
+                        placeholder="e.g. AAPL",
+                        maxLength=10,
+                        debounce=False,
+                        autoFocus=True,
+                        className="sidebar-ticker-input",
+                        style={"textTransform": "uppercase"},
+                    ),
+                    html.Button(
+                        "Analyze",
+                        id="analyze-btn",
+                        className="sidebar-analyze-btn",
+                        n_clicks=0,
                     ),
                 ]),
-                html.Div("Loading Narwhal Insights…", className="narwhal-loading-label"),
-            ], style={"display": "none"}),  # hidden by default; shown during fetch
 
-            # Actual page content
-            html.Div(id="page-content"),
+                # Recent tickers hint
+                html.Div(className="sidebar-section sidebar-hint", children=[
+                    html.Span("Examples:", className="sidebar-hint-label"),
+                    html.Div(className="sidebar-chips", children=[
+                        html.Span("AAPL", className="sidebar-chip", id="chip-AAPL"),
+                        html.Span("AMZN", className="sidebar-chip", id="chip-AMZN"),
+                        html.Span("TSM",  className="sidebar-chip", id="chip-TSM"),
+                        html.Span("LIN",  className="sidebar-chip", id="chip-LIN"),
+                    ]),
+                ]),
+
+                html.Hr(className="sidebar-divider"),
+
+                # Sidebar footer
+                html.Div(className="sidebar-footer", children=[
+                    html.Span("Powered by yFinance + SEC EDGAR",
+                              className="sidebar-footer-text"),
+                ]),
+            ]),
+
+            # ── Main content ─────────────────────────────────────────────
+            html.Div(id="main-content", children=[
+
+                # Swimming narwhal loader
+                html.Div(id="narwhal-loading-bar", children=[
+                    html.Div(className="narwhal-swim-track", children=[
+                        html.Div(
+                            className="narwhal-swimmer",
+                            children=html.Img(
+                                src=_LOADER_SRC,
+                                style={"width": "90px", "height": "40px",
+                                       "display": "block"},
+                                alt="",
+                            ),
+                        ),
+                    ]),
+                    html.Div("Loading Narwhal Insights…",
+                             className="narwhal-loading-label"),
+                ], style={"display": "none"}),
+
+                # Page content
+                html.Div(id="page-content",
+                         children=html.Div(className="welcome-msg", children=[
+                             html.H2("Welcome to Narwhal Equity Research",
+                                     className="welcome-title"),
+                             html.P("Enter a ticker symbol in the sidebar and click Analyze.",
+                                    className="welcome-sub"),
+                         ])),
+            ]),
         ]),
 
-        # Interval for timestamp refresh
+        # Clock interval
         dcc.Interval(id="clock-interval", interval=60_000, n_intervals=0),
     ])
