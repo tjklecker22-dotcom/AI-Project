@@ -397,3 +397,151 @@ input[id="ticker-input"]:focus {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   #narwhal-header .brand-text { display: none; }
 }
+
+/* ════════════════════════════════════════════════════════════
+   NARWHAL BRANDING ENHANCEMENTS
+   ════════════════════════════════════════════════════════════ */
+
+/* ── Input prefix icon ── */
+.ticker-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  /* Side-shifted right to clear any residual central overlays */
+  margin-left: 40px;
+}
+.ticker-prefix-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.30);
+  border: 1px solid rgba(255,255,255,0.3);
+  border-right: none;
+  border-radius: 6px 0 0 6px;
+  padding: 5px 8px;
+  height: 32px;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 2200;
+  position: relative;
+}
+/* Adjust input to connect flush with prefix icon */
+#narwhal-header .dash-input input,
+#narwhal-header input#ticker-input,
+#ticker-input,
+input[id="ticker-input"] {
+  border-radius: 0 6px 6px 0 !important;
+  border-left: none !important;
+}
+
+/* ── Search button narwhal silhouette ── */
+#narwhal-header .search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#narwhal-header .search-btn svg {
+  flex-shrink: 0;
+}
+
+/* ── Background narwhal watermark ── */
+#narwhal-watermark {
+  position: fixed;
+  bottom: 5vh;
+  right: 5vw;
+  opacity: 1;
+  pointer-events: none;
+  z-index: 0;
+  user-select: none;
+}
+
+/* ── Swimming narwhal loader ── */
+#narwhal-loading-bar {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 50px 0 30px 0;
+  position: relative;
+  z-index: 10;
+  pointer-events: none;
+}
+.narwhal-swim-track {
+  width: min(600px, 90vw);
+  height: 60px;
+  position: relative;
+  overflow: hidden;
+  border-bottom: 2px solid rgba(200,113,34,0.25);
+  border-radius: 0 0 40% 40%;
+}
+.narwhal-swimmer {
+  position: absolute;
+  left: -100px;
+  top: 50%;
+  transform: translateY(-50%);
+  animation: narwhal-swim 2.4s cubic-bezier(0.4,0,0.6,1) infinite;
+  will-change: transform, left;
+}
+@keyframes narwhal-swim {
+  0%   { left: -100px; transform: translateY(-50%) scaleY(1); }
+  40%  { transform: translateY(-60%) scaleY(0.95); }
+  50%  { left: calc(100% + 20px); transform: translateY(-50%) scaleY(1); }
+  51%  { left: -100px; }
+  100% { left: -100px; transform: translateY(-50%) scaleY(1); }
+}
+/* Water ripple trail */
+.narwhal-swim-track::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 0; right: 0;
+  height: 4px;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    rgba(200,113,34,0.15) 30%,
+    rgba(200,113,34,0.4) 60%,
+    rgba(200,113,34,0.15) 85%,
+    transparent 100%
+  );
+  animation: ripple-shift 2.4s linear infinite;
+}
+@keyframes ripple-shift {
+  0%   { background-position: -600px 0; }
+  100% { background-position: 600px 0; }
+}
+.narwhal-loading-label {
+  margin-top: 16px;
+  color: var(--narwhal-orange);
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  animation: fade-pulse 1.8s ease-in-out infinite;
+}
+@keyframes fade-pulse {
+  0%, 100% { opacity: 0.5; }
+  50%       { opacity: 1.0; }
+}
+
+/* ── Critical z-index fix: dcc.Input wrapper must not clip or cover ── */
+#narwhal-header .dash-input {
+  position: relative !important;
+  z-index: 2200 !important;
+  pointer-events: auto !important;
+}
+#narwhal-header .dash-input input {
+  position: relative !important;
+  z-index: 2200 !important;
+  pointer-events: auto !important;
+  cursor: text !important;
+}
+
+/* ── Ensure NO loading overlay can sit above header ── */
+._dash-loading-callback,
+._dash-loading,
+.dash-loading,
+[data-dash-is-loading="true"] {
+  z-index: 10 !important;
+  pointer-events: none !important;
+  top: 52px !important;   /* push below sticky header height */
+}

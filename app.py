@@ -58,16 +58,31 @@ def update_clock(_):
     return datetime.now().strftime("%b %d, %Y  %I:%M %p")
 
 
+# ── Loading bar visibility: show on click, hide when page-content updates ────
+@app.callback(
+    Output("narwhal-loading-bar", "style"),
+    Input("analyze-btn", "n_clicks"),
+    Input("page-content",  "children"),
+    prevent_initial_call=True,
+)
+def toggle_loading_bar(n_clicks, page_children):
+    from dash import ctx
+    if ctx.triggered_id == "analyze-btn":
+        return {"display": "flex", "flexDirection": "column", "alignItems": "center",
+                "padding": "40px 0"}
+    return {"display": "none"}
+
+
 # ── Main data + page render callback ─────────────────────────────────────────
 @app.callback(
     Output("page-content", "children"),
     Input("analyze-btn",  "n_clicks"),
     State("ticker-input", "value"),
-    prevent_initial_call=False,
+    prevent_initial_call=True,   # FIX: was False — caused loading overlay to block header on mount
 )
 @cache.memoize(timeout=3600)
 def render_page(n_clicks, ticker_value):
-    ticker = (ticker_value or "AMRZ").upper().strip()
+    ticker = (ticker_value or "AAPL").upper().strip()
 
     # Fetch all data
     try:
@@ -162,7 +177,7 @@ def render_page(n_clicks, ticker_value):
     Output("tab-content", "children"),
     Input("main-tabs", "value"),
     State("page-data-store", "data"),
-    prevent_initial_call=False,
+    prevent_initial_call="initial_duplicate",
 )
 def render_tab(tab_value, stored_data):
     if stored_data is None:
