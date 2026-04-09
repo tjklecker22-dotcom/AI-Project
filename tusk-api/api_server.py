@@ -20,7 +20,19 @@ from bs4 import BeautifulSoup
 import concurrent.futures
 
 app = Flask(__name__)
-CORS(app, resources={r"/api/*": {"origins": "*"}})
+CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=False)
+
+@app.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"]  = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type,X-FMP-Key,X-NewsOrg-Key,X-NewsAi-Key,X-Gemini-Key,X-LLM-Key,X-Statista-Data"
+    response.headers["Access-Control-Allow-Methods"] = "GET,POST,OPTIONS"
+    return response
+
+@app.route("/api/<path:path>", methods=["OPTIONS"])
+@app.route("/health", methods=["OPTIONS"])
+def handle_options(path=""):
+    return "", 204
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
