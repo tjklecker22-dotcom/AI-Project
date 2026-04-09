@@ -362,7 +362,7 @@ a{color:inherit;text-decoration:none}
    API_BASE points to Flask backend (yfinance server-side)
    ============================================================ */
 
-const API_BASE = 'https://tame-ghosts-join.loca.lt';
+const API_BASE = 'https://tusk-api-production.up.railway.app';
 let STATE = { ticker: '', loadedTabs: new Set(), watchlist: [], keys: {} };
 let _overviewData = null;
 let _chartInstance = null;
@@ -382,7 +382,6 @@ function getKeys() {
 function apiHeaders() {
   const k = getKeys();
   return {
-    'bypass-tunnel-reminder': 'true',
     'X-FMP-Key':     k.fmp,
     'X-NewsOrg-Key': k.newsOrg,
     'X-NewsAi-Key':  k.newsAi,
@@ -408,7 +407,6 @@ async function checkAPIKeys() {
 
   try {
     const headers = {
-      'bypass-tunnel-reminder': 'true',
       'X-FMP-Key':     k.fmp,
       'X-NewsOrg-Key': k.newsOrg,
       'X-NewsAi-Key':  k.newsAi,
@@ -502,7 +500,7 @@ function hideLoader() {
 
 // ── API fetch ─────────────────────────────────────────────────────────────────
 async function apiFetch(path, opts = {}) {
-  const res = await fetch(API_BASE + path, { headers: { ...apiHeaders(), ...(opts.headers || {}), 'bypass-tunnel-reminder': 'true' } });
+  const res = await fetch(API_BASE + path, { headers: { ...apiHeaders(), ...(opts.headers || {}) } });
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
   return res.json();
 }
