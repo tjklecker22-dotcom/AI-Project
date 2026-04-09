@@ -193,26 +193,39 @@ a{color:inherit;text-decoration:none}
 .chart-period-bar{display:flex;gap:4px;align-items:center}
 .period-btn{background:none;border:1px solid var(--border);border-radius:4px;color:var(--muted);font-family:var(--mono);font-size:10px;padding:2px 8px;cursor:pointer;transition:all .15s}
 .period-btn:hover,.period-btn.active{background:var(--primary);border-color:var(--primary);color:#fff}
-/* ── CHANGE 4+5: AI badge ── */
+/* ── AI badge ── */
 .ai-badge{color:var(--primary);font-size:10px;font-family:var(--mono);background:rgba(200,121,61,.12);padding:1px 6px;border-radius:3px}
-/* ── CHANGE 5: Force rating badges ── */
+/* ── Force rating badges ── */
 .force-rating{display:inline-block;padding:1px 7px;border-radius:3px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-family:var(--mono)}
 .force-rating-low{background:#14532d;color:#4ade80}
 .force-rating-medium{background:#713f12;color:#fcd34d}
 .force-rating-high{background:#450a0a;color:#f87171}
 .force-rating-insufficient{background:var(--bg3);color:var(--muted)}
-/* ── CHANGE 5+6: AI synthesis box ── */
+/* ── AI synthesis box ── */
 .ai-synthesis-box{background:rgba(200,121,61,.07);border:1px solid rgba(200,121,61,.2);border-radius:6px;padding:10px 12px;margin-bottom:10px}
 .ai-synthesis-label{font-size:10px;color:var(--primary);font-family:var(--mono);font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
 .ai-synthesis-text{font-size:12px;line-height:1.7;color:var(--muted)}
-/* ── CHANGE 3: Key status ── */
-#key-status{margin:6px 14px;font-size:10px;font-family:var(--mono);line-height:1.8}
+/* ── Key status inline ── */
 .key-ok{color:var(--green)}
 .key-err{color:var(--red)}
 .key-missing{color:var(--faint)}
+/* ── Score bar ── */
+.score-bar-wrap{position:relative;height:6px;background:var(--bg3);border-radius:3px;margin:6px 0 4px;overflow:hidden}
+.score-bar-fill{position:absolute;top:0;left:0;height:100%;border-radius:3px;transition:width .4s}
+/* ── Segment chips ── */
+.seg-chip{display:inline-block;background:rgba(200,121,61,.12);border:1px solid rgba(200,121,61,.3);border-radius:3px;padding:1px 5px;font-size:9px;color:var(--primary);margin:1px 2px;font-family:var(--mono)}
+/* ── Statista card ── */
+.statista-item{border-left:2px solid var(--yellow);padding:8px 10px;margin-bottom:8px}
+.statista-title{font-size:11px;color:var(--text);font-weight:500;margin-bottom:3px}
+.statista-body{font-size:11px;color:var(--muted);line-height:1.5}
 </style>
 </head>
 <body>
+
+<!-- Health check banner -->
+<div id="health-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:2000;background:#713f12;color:#fcd34d;padding:6px 16px;font-size:11px;text-align:center;font-family:'JetBrains Mono',monospace">
+  ⚠ Backend offline — financial data unavailable. Retrying…
+</div>
 
 <!-- Narwhal loader overlay -->
 <div class="loader-overlay hidden" id="loader">
@@ -252,7 +265,6 @@ a{color:inherit;text-decoration:none}
 <div class="app">
   <!-- Sidebar -->
   <aside class="sidebar">
-    <!-- CHANGE 1: logo bigger (160px via CSS), no secondary brand text, keep TUSK TERMINAL + tagline -->
     <div class="sb-logo">
       <img src="assets/narwhal-icon-white.png" alt="Tusk Terminal" onerror="this.style.display='none'">
       <span class="sb-app-name">TUSK TERMINAL</span>
@@ -280,28 +292,38 @@ a{color:inherit;text-decoration:none}
         <span class="arrow">▼</span>
       </div>
       <div class="keys-body" id="keys-body">
+        <!-- FMP Key -->
         <div class="key-field">
-          <label>FMP Key <span style="color:var(--faint)">(news · analyst ratings)</span></label>
+          <label>FMP Key <span style="color:var(--faint)">(news · analyst ratings)</span>
+            <span id="key-status-fmp" style="display:none;margin-left:6px;font-size:10px;font-family:var(--mono)"></span>
+          </label>
           <input id="key-fmp" class="sb-input" type="password" placeholder="financialmodelingprep.com" autocomplete="off">
           <div class="note">Financial data is from Yahoo Finance (no key needed).</div>
         </div>
+        <!-- newsapi.org Key -->
         <div class="key-field">
-          <label>newsapi.org Key <span style="color:var(--faint)">(Porter's · Macro)</span></label>
+          <label>newsapi.org Key <span style="color:var(--faint)">(Porter's · Macro)</span>
+            <span id="key-status-newsorg" style="display:none;margin-left:6px;font-size:10px;font-family:var(--mono)"></span>
+          </label>
           <input id="key-news-org" class="sb-input" type="password" placeholder="newsapi.org" autocomplete="off">
         </div>
+        <!-- newsapi.ai Key -->
         <div class="key-field">
-          <label>newsapi.ai Key <span style="color:var(--faint)">(Porter's · Macro)</span></label>
+          <label>newsapi.ai Key <span style="color:var(--faint)">(Porter's · Macro)</span>
+            <span id="key-status-newsai" style="display:none;margin-left:6px;font-size:10px;font-family:var(--mono)"></span>
+          </label>
           <input id="key-news-ai" class="sb-input" type="password" placeholder="newsapi.ai (EventRegistry)" autocomplete="off">
           <div class="note">Register at <a href="https://newsapi.ai" target="_blank">newsapi.ai</a></div>
         </div>
+        <!-- Gemini Key -->
         <div class="key-field">
-          <label>LLM Key <span style="color:var(--faint)">(optional)</span></label>
-          <input id="key-llm" class="sb-input" type="password" placeholder="sk-... or gemini:AIza..." autocomplete="off">
-          <div class="note">Prefix with <code style="color:var(--primary)">gemini:</code> for Gemini.</div>
+          <label>Gemini API Key <span style="color:var(--faint)">(Porter's · Macro · Segments)</span>
+            <span id="key-status-gemini" style="display:none;margin-left:6px;font-size:10px;font-family:var(--mono)"></span>
+          </label>
+          <input id="key-gemini" class="sb-input" type="password" placeholder="AIzaSy..." autocomplete="off">
+          <div class="note">Get free key at <a href="https://makersuite.google.com/app/apikey" target="_blank">Google AI Studio</a></div>
         </div>
       </div>
-      <!-- CHANGE 3: Key status area -->
-      <div id="key-status" style="display:none"></div>
     </div>
 
     <div class="sb-divider"></div>
@@ -340,7 +362,7 @@ a{color:inherit;text-decoration:none}
       </div>
       <!-- Tabs -->
       <div class="tab-bar">
-        <button class="tab-btn active" data-tab="overview"   onclick="switchTab('overview')">Overview</button>
+        <button class="tab-btn active" data-tab="overview"    onclick="switchTab('overview')">Overview</button>
         <button class="tab-btn"        data-tab="competition" onclick="switchTab('competition')">Competition</button>
         <button class="tab-btn"        data-tab="management"  onclick="switchTab('management')">Management</button>
         <button class="tab-btn"        data-tab="porters"     onclick="switchTab('porters')">Porter's</button>
@@ -358,35 +380,37 @@ a{color:inherit;text-decoration:none}
 
 <script>
 /* ============================================================
-   Tusk Terminal — app.js (v5 — all 7 changes applied)
-   API_BASE points to Flask backend (yfinance server-side)
+   Tusk Terminal — rebuilt (v6 — all gaps fixed)
+   API_BASE → Flask backend on Railway
    ============================================================ */
 
 const API_BASE = 'https://tusk-api-production.up.railway.app';
-let STATE = { ticker: '', loadedTabs: new Set(), watchlist: [], keys: {} };
+let STATE = { ticker: '', loadedTabs: new Set(), watchlist: [] };
 let _overviewData = null;
 let _chartInstance = null;
-
-// CHANGE 2: Global period state
 let _currentPeriod = '1y';
+let _healthInterval = null;
 
-// ── Keys ──────────────────────────────────────────────────────────────────────
+// ── Keys ───────────────────────────────────────────────────────────────────────
 function getKeys() {
   return {
-    fmp:     (document.getElementById('key-fmp')?.value     || '').trim(),
-    newsOrg: (document.getElementById('key-news-org')?.value || '').trim(),
-    newsAi:  (document.getElementById('key-news-ai')?.value  || '').trim(),
-    llm:     (document.getElementById('key-llm')?.value      || '').trim(),
+    fmp:     (document.getElementById('key-fmp')?.value      || '').trim(),
+    newsOrg: (document.getElementById('key-news-org')?.value  || '').trim(),
+    newsAi:  (document.getElementById('key-news-ai')?.value   || '').trim(),
+    gemini:  (document.getElementById('key-gemini')?.value    || '').trim(),
   };
 }
+
 function apiHeaders() {
   const k = getKeys();
   return {
     'X-FMP-Key':     k.fmp,
     'X-NewsOrg-Key': k.newsOrg,
     'X-NewsAi-Key':  k.newsAi,
+    'X-Gemini-Key':  k.gemini,
   };
 }
+
 function toggleKeys() {
   const toggle = document.getElementById('keys-toggle');
   const body   = document.getElementById('keys-body');
@@ -394,61 +418,72 @@ function toggleKeys() {
   body.classList.toggle('open');
 }
 
-// CHANGE 3: API Key checker
+// ── Key validation ─────────────────────────────────────────────────────────────
 async function checkAPIKeys() {
   const k = getKeys();
-  const hasAny = k.fmp || k.newsOrg || k.newsAi || k.llm;
-  const statusEl = document.getElementById('key-status');
-  if (!statusEl) return;
-  if (!hasAny) { statusEl.style.display = 'none'; return; }
-
-  statusEl.style.display = 'block';
-  statusEl.innerHTML = '<span style="color:var(--faint)">Checking keys…</span>';
-
+  const headers = {
+    'X-FMP-Key':     k.fmp,
+    'X-NewsOrg-Key': k.newsOrg,
+    'X-NewsAi-Key':  k.newsAi,
+    'X-Gemini-Key':  k.gemini,
+  };
   try {
-    const headers = {
-      'X-FMP-Key':     k.fmp,
-      'X-NewsOrg-Key': k.newsOrg,
-      'X-NewsAi-Key':  k.newsAi,
-    };
-    if (k.llm) headers['X-LLM-Key'] = k.llm;
-
     const res = await fetch(API_BASE + '/api/validate-keys', { headers });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) return;
     const data = await res.json();
-
-    // data expected: { fmp: 'ok'|'invalid'|'missing'|'error', newsOrg: ..., newsAi: ..., llm: ... }
-    const keyMap = [
-      { key: 'fmp',     label: 'FMP',         entered: !!k.fmp },
-      { key: 'newsOrg', label: 'newsapi.org',  entered: !!k.newsOrg },
-      { key: 'newsAi',  label: 'newsapi.ai',   entered: !!k.newsAi },
-      { key: 'llm',     label: 'Gemini/LLM',  entered: !!k.llm },
+    const keys_data = data.keys || {};
+    const map = [
+      { elId: 'key-status-fmp',     key: 'fmp' },
+      { elId: 'key-status-newsorg', key: 'newsOrg' },
+      { elId: 'key-status-newsai',  key: 'newsAi' },
+      { elId: 'key-status-gemini',  key: 'gemini' },
     ];
-
-    const parts = keyMap
-      .filter(m => m.entered)
-      .map(m => {
-        const status = (data[m.key] || 'missing').toLowerCase();
-        if (status === 'ok') return `<span class="key-ok">${m.label} ✓</span>`;
-        if (status === 'missing') return `<span class="key-missing">${m.label} —</span>`;
-        return `<span class="key-err">${m.label} ✗</span>`;
-      });
-
-    statusEl.innerHTML = parts.join('&nbsp;&nbsp;');
-  } catch(e) {
-    statusEl.innerHTML = '<span class="key-missing">Key check unavailable</span>';
-  }
+    map.forEach(({ elId, key }) => {
+      const statusEl = document.getElementById(elId);
+      if (!statusEl) return;
+      const val = k[key];
+      if (!val) { statusEl.style.display = 'none'; return; }
+      const status = (keys_data[key] || '').toLowerCase();
+      statusEl.style.display = 'inline';
+      statusEl.innerHTML = status === 'ok'
+        ? '<span class="key-ok">✓</span>'
+        : '<span class="key-err">✗ invalid</span>';
+    });
+  } catch(e) {}
 }
 
-// Attach blur listeners to key inputs for auto-check
+// Attach blur listeners to key inputs
 document.addEventListener('DOMContentLoaded', () => {
-  ['key-fmp','key-news-org','key-news-ai','key-llm'].forEach(id => {
+  ['key-fmp','key-news-org','key-news-ai','key-gemini'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('blur', checkAPIKeys);
   });
+  checkHealth();
 });
 
-// ── Ticker input ──────────────────────────────────────────────────────────────
+// ── Health check ───────────────────────────────────────────────────────────────
+async function checkHealth() {
+  try {
+    const res = await fetch(API_BASE + '/health', { method: 'GET' });
+    if (res.ok) {
+      document.getElementById('health-banner').style.display = 'none';
+      if (_healthInterval) { clearInterval(_healthInterval); _healthInterval = null; }
+    } else {
+      showHealthBanner();
+    }
+  } catch(e) {
+    showHealthBanner();
+  }
+}
+
+function showHealthBanner() {
+  document.getElementById('health-banner').style.display = 'block';
+  if (!_healthInterval) {
+    _healthInterval = setInterval(checkHealth, 15000);
+  }
+}
+
+// ── Ticker input ───────────────────────────────────────────────────────────────
 function setTicker(t) {
   document.getElementById('ticker-input').value = t;
   diveIn();
@@ -467,7 +502,7 @@ function diveIn() {
   loadDashboard(raw);
 }
 
-// ── Market status ─────────────────────────────────────────────────────────────
+// ── Market status ──────────────────────────────────────────────────────────────
 function updateMarketStatus() {
   const el = document.getElementById('mkt-status');
   if (!el) return;
@@ -476,14 +511,14 @@ function updateMarketStatus() {
   const day = et.getDay();
   const h   = et.getHours(), m = et.getMinutes();
   const mins = h * 60 + m;
-  const open  = (day >= 1 && day <= 5 && mins >= 570 && mins < 960);
-  el.textContent  = open ? 'Market Open' : 'Market Closed';
-  el.className    = 'mkt-status ' + (open ? 'mkt-open' : 'mkt-closed');
+  const open = (day >= 1 && day <= 5 && mins >= 570 && mins < 960);
+  el.textContent = open ? 'Market Open' : 'Market Closed';
+  el.className   = 'mkt-status ' + (open ? 'mkt-open' : 'mkt-closed');
 }
 updateMarketStatus();
 setInterval(updateMarketStatus, 60000);
 
-// ── Loader ────────────────────────────────────────────────────────────────────
+// ── Loader ─────────────────────────────────────────────────────────────────────
 function showLoader(ticker, step) {
   document.getElementById('loader').classList.remove('hidden');
   document.getElementById('loader-ticker').textContent  = ticker;
@@ -498,14 +533,14 @@ function hideLoader() {
   document.getElementById('loader').classList.add('hidden');
 }
 
-// ── API fetch ─────────────────────────────────────────────────────────────────
+// ── API fetch ──────────────────────────────────────────────────────────────────
 async function apiFetch(path, opts = {}) {
   const res = await fetch(API_BASE + path, { headers: { ...apiHeaders(), ...(opts.headers || {}) } });
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
   return res.json();
 }
 
-// ── Watchlist ─────────────────────────────────────────────────────────────────
+// ── Watchlist ──────────────────────────────────────────────────────────────────
 function addToWatchlist(ticker, price) {
   const exists = STATE.watchlist.find(w => w.ticker === ticker);
   if (!exists) STATE.watchlist.unshift({ ticker, price });
@@ -522,11 +557,11 @@ function renderWatchlist() {
   el.innerHTML = STATE.watchlist.map(w => `
     <div class="wl-item" onclick="setTicker('${w.ticker}')">
       <span class="wl-ticker">${w.ticker}</span>
-      <span class="wl-price">${w.price ? '$' + w.price.toFixed(2) : '—'}</span>
+      <span class="wl-price">${w.price ? '$' + Number(w.price).toFixed(2) : '—'}</span>
     </div>`).join('');
 }
 
-// ── Tab switching ─────────────────────────────────────────────────────────────
+// ── Tab switching ──────────────────────────────────────────────────────────────
 function switchTab(tabId) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
   document.querySelectorAll('.tab-content').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabId));
@@ -545,7 +580,7 @@ function loadTab(tabId, ticker) {
   }
 }
 
-// ── Main dashboard load ───────────────────────────────────────────────────────
+// ── Main dashboard load ────────────────────────────────────────────────────────
 async function loadDashboard(ticker) {
   STATE.ticker = ticker;
   STATE.loadedTabs = new Set(['overview']);
@@ -555,6 +590,10 @@ async function loadDashboard(ticker) {
   const dash = document.getElementById('dash');
   dash.style.display = 'flex';
 
+  // Reset tab buttons to overview active
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'overview'));
+  document.querySelectorAll('.tab-content').forEach(p => p.classList.toggle('active', p.id === 'tab-overview'));
+
   showLoader(ticker, 'Fetching financial data…');
   setSkeletonOverview();
 
@@ -563,16 +602,16 @@ async function loadDashboard(ticker) {
     const data = await apiFetch(`/api/overview/${ticker}`);
     _overviewData = data;
 
-    // Update header
-    document.getElementById('hdr-ticker').textContent = data.ticker;
+    // Update header — use priceChange (not changePct)
+    document.getElementById('hdr-ticker').textContent = data.ticker || ticker;
     document.getElementById('hdr-name').textContent   = data.name || '';
     const price = data.price;
-    const chg   = data.changePct;
-    document.getElementById('hdr-price').textContent  = price ? '$' + price.toFixed(2) : '—';
+    const chg   = data.priceChange;
+    document.getElementById('hdr-price').textContent = price != null ? '$' + Number(price).toFixed(2) : '—';
     if (chg != null) {
       const dir = chg >= 0;
-      document.getElementById('hdr-change').textContent = (dir ? '▲' : '▼') + ' ' + Math.abs(chg).toFixed(2) + '%';
-      document.getElementById('hdr-change').className  = 'hdr-change num ' + (dir ? 'pos' : 'neg');
+      document.getElementById('hdr-change').textContent = (dir ? '▲' : '▼') + ' ' + Math.abs(Number(chg)).toFixed(2) + '%';
+      document.getElementById('hdr-change').className   = 'hdr-change num ' + (dir ? 'pos' : 'neg');
     }
 
     addToWatchlist(ticker, price);
@@ -588,11 +627,11 @@ async function loadDashboard(ticker) {
     hideLoader();
   } catch(e) {
     hideLoader();
-    document.getElementById('tab-overview').innerHTML = `<div class="err-block">Failed to load ${ticker}: ${e.message}<br>Make sure the Tusk Terminal API server is running on port 5001.</div>`;
+    document.getElementById('tab-overview').innerHTML = `<div class="err-block">Failed to load ${ticker}: ${esc(e.message)}<br>Make sure the Tusk Terminal API server is running.</div>`;
   }
 }
 
-// ── Overview skeleton ─────────────────────────────────────────────────────────
+// ── Overview skeleton ──────────────────────────────────────────────────────────
 function setSkeletonOverview() {
   document.getElementById('tab-overview').innerHTML = `
     <div class="kpi-grid">${Array(8).fill('<div class="kpi"><div class="skel skel-kpi"></div></div>').join('')}</div>
@@ -610,107 +649,138 @@ function setSkeletonOverview() {
     <div class="card"><div class="skel" style="height:200px"></div></div>`;
 }
 
-// ── Render overview ───────────────────────────────────────────────────────────
+// ── Render overview ────────────────────────────────────────────────────────────
+// Uses exact field names from backend: price, priceChange, mktCap (string), pe, fwdPe,
+// evEbitda, beta, revGrowth, fcfYield, wk52Low, wk52High, shortPct, shortRatio,
+// targetMean, targetLow, targetHigh, recommendations, ratingChanges, epsSuprises, nextEarnings
 function renderOverview(d, ticker) {
-  const fmt = (v, prefix='$', suffix='', dec=2) => v != null ? prefix + Number(v).toFixed(dec) + suffix : '—';
-  const fmtB = v => { if (v == null) return '—'; const a=Math.abs(v); if (a>=1e12) return '$'+(v/1e12).toFixed(2)+'T'; if (a>=1e9) return '$'+(v/1e9).toFixed(2)+'B'; if (a>=1e6) return '$'+(v/1e6).toFixed(1)+'M'; return '$'+v.toLocaleString(); };
-  const fmtP = v => v != null ? (v*100).toFixed(1)+'%' : '—';
-  const fmtM = v => v != null ? v.toFixed(1)+'×' : '—';
-  const delta = (v, pos=true) => v == null ? '' : `<div class="kpi-delta ${v>=0?'pos':'neg'}">${v>=0?'▲':'▼'} ${Math.abs(v*100).toFixed(1)}%</div>`;
-
-  // KPIs
+  // KPI cards — mktCap, targetMean, targetLow, targetHigh are already formatted strings
   const kpis = [
-    { label:'Price',       value:'$'+(d.price||0).toFixed(2),       delta: d.changePct != null ? `<div class="kpi-delta ${d.changePct>=0?'pos':'neg'}">${d.changePct>=0?'▲':'▼'} ${Math.abs(d.changePct).toFixed(2)}%</div>` : '' },
-    { label:'Market Cap',  value:fmtB(d.mktCap),                    delta:'' },
-    { label:'P/E (TTM)',   value:fmtM(d.pe),                        delta:'' },
-    { label:'Fwd P/E',     value:fmtM(d.fwdPE),                     delta:'' },
-    { label:'Rev Growth',  value:fmtP(d.revGrowth),                  delta:'' },
-    { label:'EV/EBITDA',   value:fmtM(d.evEbitda),                   delta:'' },
-    { label:'FCF Yield',   value:d.fcfYield != null ? (d.fcfYield*100).toFixed(1)+'%' : '—', delta:'' },
-    { label:'Beta',        value:d.beta != null ? d.beta.toFixed(2) : '—', delta:'' },
+    {
+      label: 'Price',
+      value: d.price != null ? '$' + Number(d.price).toFixed(2) : '—',
+      delta: d.priceChange != null
+        ? `<div class="kpi-delta ${d.priceChange >= 0 ? 'pos' : 'neg'}">${d.priceChange >= 0 ? '▲' : '▼'} ${Math.abs(Number(d.priceChange)).toFixed(2)}%</div>`
+        : ''
+    },
+    { label: 'Market Cap',  value: d.mktCap || '—',                                    delta: '' },
+    { label: 'P/E (TTM)',   value: d.pe     != null ? Number(d.pe).toFixed(1)+'×' : '—',  delta: '' },
+    { label: 'Fwd P/E',    value: d.fwdPe  != null ? Number(d.fwdPe).toFixed(1)+'×' : '—', delta: '' },
+    { label: 'Rev Growth',  value: d.revGrowth  != null ? Number(d.revGrowth).toFixed(1)+'%' : '—',  delta: '' },
+    { label: 'EV/EBITDA',  value: d.evEbitda   != null ? Number(d.evEbitda).toFixed(1)+'×' : '—',  delta: '' },
+    { label: 'FCF Yield',  value: d.fcfYield   != null ? Number(d.fcfYield).toFixed(1)+'%' : '—',   delta: '' },
+    { label: 'Beta',       value: d.beta       != null ? Number(d.beta).toFixed(2) : '—',           delta: '' },
   ];
 
   // 52-week range
-  const lo=d.week52Low, hi=d.week52High, px=d.price;
-  const pct = (lo && hi && hi>lo) ? (px-lo)/(hi-lo)*100 : 50;
-  const range52 = `
-    <div class="range-wrap">
-      <div class="range-fill" style="width:${pct.toFixed(1)}%"></div>
-      <div class="range-tusk" style="left:${pct.toFixed(1)}%"></div>
-    </div>
-    <div class="range-labels">
-      <span>${fmt(lo)}</span>
-      <span class="pos" style="font-size:11px;font-weight:600">${fmt(px)}</span>
-      <span>${fmt(hi)}</span>
-    </div>`;
-
-  // Earnings countdown
-  let countdown = '<span style="color:var(--faint);font-size:11px">No upcoming date</span>';
-  if (d.nextEarnings) {
-    const days = Math.ceil((new Date(d.nextEarnings) - new Date()) / 86400000);
-    countdown = `<div style="display:flex;align-items:center;gap:12px"><div class="countdown-num">${days}</div><div><div class="countdown-label">days until next earnings</div><div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:3px">${d.nextEarnings}</div></div></div>`;
+  const lo = d.wk52Low, hi = d.wk52High, cur = d.price;
+  let range52 = '<div style="font-size:11px;color:var(--faint)">No range data</div>';
+  if (lo != null && hi != null && cur != null) {
+    const pct = hi !== lo ? ((cur - lo) / (hi - lo) * 100).toFixed(1) : 50;
+    range52 = `
+      <div class="range-wrap">
+        <div class="range-fill" style="width:${pct}%"></div>
+        <div class="range-tusk" style="left:${pct}%"></div>
+      </div>
+      <div class="range-labels">
+        <span>$${Number(lo).toFixed(2)}</span>
+        <span style="color:var(--primary);font-weight:600">$${Number(cur).toFixed(2)}</span>
+        <span>$${Number(hi).toFixed(2)}</span>
+      </div>`;
   }
 
-  // Analyst gauge
-  const tp = d.targetMean || d.targetMedian;
-  const upside = tp && d.price ? ((tp-d.price)/d.price*100) : null;
-  const gaugeHTML = `
-    <div class="gauge-wrap">
-      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--faint);font-family:var(--mono);margin-bottom:6px">
-        <span>Low ${fmt(d.targetLow)}</span><span>High ${fmt(d.targetHigh)}</span>
-      </div>
-      <div class="gauge-target">${fmt(tp)}</div>
-      <div class="gauge-sub">${d.numAnalysts ? d.numAnalysts+' analysts' : 'Consensus target'}</div>
-      ${upside != null ? `<div style="margin-top:4px;font-size:11px;font-family:var(--mono)" class="${upside>=0?'upside-pos':'upside-neg'}">${upside>=0?'▲':'▼'} ${Math.abs(upside).toFixed(1)}% vs current</div>` : ''}
-    </div>`;
+  // Next earnings countdown
+  let countdown = '<div style="font-size:11px;color:var(--faint)">No earnings date available</div>';
+  if (d.nextEarnings) {
+    const earningsDate = new Date(d.nextEarnings);
+    const today = new Date();
+    const diff  = Math.ceil((earningsDate - today) / (1000 * 60 * 60 * 24));
+    if (!isNaN(diff)) {
+      countdown = `
+        <div style="text-align:center;padding:6px 0">
+          <div class="countdown-num">${diff > 0 ? diff : 0}</div>
+          <div class="countdown-label">days until next earnings</div>
+          <div style="font-size:11px;color:var(--faint);margin-top:4px;font-family:var(--mono)">${d.nextEarnings}</div>
+        </div>`;
+    }
+  }
 
-  // Thermometer
-  const th = d.thermometer || {};
-  const thTotal = th.total || 1;
-  const segments = [
-    {k:'strongBuy', label:'Strong Buy', color:'#166534'},
-    {k:'buy',       label:'Buy',        color:'#4ade80'},
-    {k:'hold',      label:'Hold',       color:'#fbbf24'},
-    {k:'sell',      label:'Sell',       color:'#f87171'},
-    {k:'strongSell',label:'Str. Sell',  color:'#dc2626'},
+  // Business description
+  const desc = d.description || '';
+  const sentences = desc.match(/[^.!?]+[.!?]+/g) || (desc ? [desc] : []);
+  const preview   = sentences.slice(0, 3).join(' ');
+  const rest      = sentences.slice(3).join(' ');
+  const descHTML  = desc
+    ? `<p style="font-size:12px;line-height:1.7;color:var(--muted)">${esc(preview)}${rest
+        ? `<span id="desc-rest" style="display:none"> ${esc(rest)}</span><button onclick="document.getElementById('desc-rest').style.display=document.getElementById('desc-rest').style.display==='none'?'inline':'none';this.textContent=this.textContent==='Read more'?'Read less':'Read more'" style="margin-left:6px;font-size:11px;color:var(--primary);background:none;border:none;cursor:pointer">Read more</button>`
+        : ''}</p>`
+    : '<div style="font-size:11px;color:var(--faint)">No description available</div>';
+
+  // Analyst price targets — already formatted strings
+  let gaugeHTML = '<div style="font-size:11px;color:var(--faint)">No analyst price target data</div>';
+  if (d.targetMean) {
+    const upside = d.price != null && d.targetMean
+      ? ((parseFloat(d.targetMean.replace(/[^0-9.]/g,'')) - Number(d.price)) / Number(d.price) * 100)
+      : null;
+    const upsideClass = upside != null ? (upside >= 0 ? 'upside-pos' : 'upside-neg') : '';
+    gaugeHTML = `
+      <div class="gauge-wrap">
+        <div class="gauge-target">${d.targetMean}</div>
+        <div class="gauge-sub">Mean Price Target</div>
+        ${upside != null ? `<div class="kpi-delta ${upsideClass}" style="font-size:12px;margin-top:4px">${upside >= 0 ? '▲' : '▼'} ${Math.abs(upside).toFixed(1)}% implied ${upside >= 0 ? 'upside' : 'downside'}</div>` : ''}
+      </div>
+      <div class="range-labels" style="justify-content:space-between;margin-top:8px">
+        <span>Low: ${d.targetLow || '—'}</span>
+        <span>High: ${d.targetHigh || '—'}</span>
+      </div>`;
+  }
+
+  // Analyst thermometer — use d.recommendations (not d.thermometer)
+  const th = d.recommendations || {};
+  const thTotal = (th.strongBuy||0) + (th.buy||0) + (th.hold||0) + (th.sell||0) + (th.strongSell||0) || 1;
+  const thSegments = [
+    { k:'strongBuy',  label:'Strong Buy', color:'#166534' },
+    { k:'buy',        label:'Buy',        color:'#4ade80' },
+    { k:'hold',       label:'Hold',       color:'#fbbf24' },
+    { k:'sell',       label:'Sell',       color:'#f87171' },
+    { k:'strongSell', label:'Str. Sell',  color:'#dc2626' },
   ];
   const thermoBar = `
-    <div class="thermo-bar">${segments.map(s => th[s.k] ? `<div style="flex:${th[s.k]};background:${s.color}" title="${s.label}: ${th[s.k]}"></div>` : '').join('')}</div>
-    <div class="thermo-labels">${segments.map(s => `<span class="thermo-dot"><span style="color:${s.color}">●</span> ${s.label}: <span class="num">${th[s.k]||0}</span></span>`).join('')}</div>
-    <div style="font-size:10px;color:var(--faint);margin-top:5px">${thTotal} total ratings · Source: Yahoo Finance</div>`;
+    <div class="thermo-bar">${thSegments.map(s => th[s.k] ? `<div style="flex:${th[s.k]};background:${s.color}" title="${s.label}: ${th[s.k]}"></div>` : '').join('')}</div>
+    <div class="thermo-labels">${thSegments.map(s => `<span class="thermo-dot"><span style="color:${s.color}">●</span> ${s.label}: <span class="num">${th[s.k]||0}</span></span>`).join('')}</div>
+    <div style="font-size:10px;color:var(--faint);margin-top:5px">${thTotal} total ratings · Source: Yahoo Finance / FMP</div>`;
 
   // Short interest
   const shortHTML = `
     <div class="grid3">
-      <div class="kpi"><div class="kpi-label">Short % Float</div><div class="kpi-value">${d.shortPct != null ? (d.shortPct*100).toFixed(1)+'%' : '—'}</div></div>
-      <div class="kpi"><div class="kpi-label">Days to Cover</div><div class="kpi-value">${d.shortRatio != null ? d.shortRatio.toFixed(1)+'d' : '—'}</div></div>
-      <div class="kpi"><div class="kpi-label">Shares Short</div><div class="kpi-value">${d.sharesShort != null ? fmtB(d.sharesShort) : '—'}</div></div>
+      <div class="kpi"><div class="kpi-label">Short % Float</div><div class="kpi-value">${d.shortPct != null ? Number(d.shortPct).toFixed(1)+'%' : '—'}</div></div>
+      <div class="kpi"><div class="kpi-label">Days to Cover</div><div class="kpi-value">${d.shortRatio != null ? Number(d.shortRatio).toFixed(1)+'d' : '—'}</div></div>
+      <div class="kpi"><div class="kpi-label">Next Earnings</div><div class="kpi-value" style="font-size:12px">${d.nextEarnings || '—'}</div></div>
     </div>`;
 
-  // Business description
-  const desc = d.description || '';
-  const sentences = desc.match(/[^.!?]+[.!?]+/g) || [desc];
-  const preview = sentences.slice(0,3).join(' ');
-  const rest    = sentences.slice(3).join(' ');
-  const descHTML = `<p style="font-size:12px;line-height:1.7;color:var(--muted)">${preview}${rest?`<span id="desc-rest" style="display:none"> ${rest}</span><button onclick="document.getElementById('desc-rest').style.display=document.getElementById('desc-rest').style.display==='none'?'inline':'none';this.textContent=this.textContent==='Read more'?'Read less':'Read more'" style="margin-left:6px;font-size:11px;color:var(--primary);background:none;border:none;cursor:pointer">Read more</button>`:''}</p>`;
+  // EPS surprises — backend typo: epsSuprises
+  const epsSurprises = d.epsSuprises || [];
+  const epsHTML = epsSurprises.length
+    ? `<div style="height:160px;position:relative"><canvas id="eps-canvas"></canvas></div>`
+    : '<div style="font-size:11px;color:var(--faint)">No earnings surprise data — add FMP key for analyst estimates</div>';
 
   // Rating changes
-  const rcHTML = d.ratingChanges?.length ? d.ratingChanges.map(r => {
-    const action = (r.action||'').toLowerCase();
-    const cls = action.includes('up') ? 'badge-up' : action.includes('down') ? 'badge-down' : action.includes('init') ? 'badge-init' : 'badge-neu';
-    return `<div class="rating-item">
-      <span class="rating-date">${r.date||'—'}</span>
-      <span class="rating-firm">${r.firm||'—'}</span>
-      <span class="rating-badge ${cls}">${r.toGrade||r.action||'—'}</span>
-      <span class="num" style="font-size:11px;color:var(--faint);min-width:50px;text-align:right">${r.priceTarget ? '$'+r.priceTarget.toFixed(0) : ''}</span>
-    </div>`;
-  }).join('') : '<div style="font-size:11px;color:var(--faint);padding:8px 0">No rating changes in last 90 days</div>';
+  const rcHTML = d.ratingChanges?.length
+    ? d.ratingChanges.map(r => {
+        const action = (r.action || '').toLowerCase();
+        const cls = action.includes('up') ? 'badge-up'
+          : action.includes('down') ? 'badge-down'
+          : action.includes('init') ? 'badge-init'
+          : 'badge-neu';
+        return `<div class="rating-item">
+          <span class="rating-date">${esc(r.date||'—')}</span>
+          <span class="rating-firm">${esc(r.firm||'—')}</span>
+          <span>${r.from ? `<span style="color:var(--faint)">${esc(r.from)}</span> → ` : ''}<span class="rating-badge ${cls}">${esc(r.to||r.action||'—')}</span></span>
+        </div>`;
+      }).join('')
+    : '<div style="font-size:11px;color:var(--faint);padding:8px 0">No rating changes in last 90 days — add FMP key for analyst ratings</div>';
 
-  // EPS surprises
-  const espHTML = d.surprises?.length ? `
-    <div style="height:140px;position:relative"><canvas id="eps-canvas"></canvas></div>` : '<div style="font-size:11px;color:var(--faint)">No earnings surprise data</div>';
-
-  // CHANGE 2: Chart card with period toggle
+  // Chart card with period toggle
   const chartCardHTML = `
     <div class="card">
       <div class="card-header">
@@ -726,20 +796,20 @@ function renderOverview(d, ticker) {
     </div>`;
 
   document.getElementById('tab-overview').innerHTML = `
-    <div class="kpi-grid">${kpis.map(k=>`<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div>${k.delta}</div>`).join('')}</div>
+    <div class="kpi-grid">${kpis.map(k => `<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div>${k.delta}</div>`).join('')}</div>
 
     <div class="grid2">
       <div class="card"><div class="card-header"><span class="card-title">52-Week Range</span></div>${range52}</div>
       <div class="card"><div class="card-header"><span class="card-title">Next Earnings</span></div>${countdown}</div>
     </div>
 
-    <div class="card"><div class="card-header"><span class="card-title">Business Description</span><span class="card-meta">${d.sector||''} · ${d.industry||''}</span></div>${descHTML}</div>
+    <div class="card"><div class="card-header"><span class="card-title">Business Description</span><span class="card-meta">${esc(d.sector||'')} · ${esc(d.industry||'')}</span></div>${descHTML}</div>
 
     ${chartCardHTML}
 
     <div class="grid2">
       <div class="card">
-        <div class="card-header"><span class="card-title">Analyst Price Targets</span><span class="card-meta">${d.numAnalysts||''} analysts</span></div>
+        <div class="card-header"><span class="card-title">Analyst Price Targets</span><span class="card-meta">${d.numAnalysts ? d.numAnalysts+' analysts' : ''}</span></div>
         ${gaugeHTML}
         <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
           <div class="card-title" style="margin-bottom:8px">Analyst Thermometer</div>
@@ -751,7 +821,7 @@ function renderOverview(d, ticker) {
 
     <div class="card">
       <div class="card-header"><span class="card-title">EPS Surprises</span><span class="card-meta">Last 8 quarters</span></div>
-      ${espHTML}
+      ${epsHTML}
     </div>
 
     <div class="card">
@@ -765,63 +835,59 @@ function renderOverview(d, ticker) {
     </div>`;
 
   // Render EPS chart if data exists
-  if (d.surprises?.length) {
-    setTimeout(() => renderEPSChart(d.surprises), 100);
+  if (epsSurprises.length) {
+    setTimeout(() => renderEPSChart(epsSurprises), 100);
   }
 }
 
-// ── CHANGE 2: Period toggle functions ─────────────────────────────────────────
+// ── Chart period toggle ────────────────────────────────────────────────────────
 function setChartPeriod(period) {
   _currentPeriod = period;
-  // Update button active states
   document.querySelectorAll('.period-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.period === period);
   });
-  // Reload chart with new period
   if (STATE.ticker) loadChart(STATE.ticker, period);
 }
 
-// ── Chart ─────────────────────────────────────────────────────────────────────
-// CHANGE 2: loadChart now accepts period parameter; uses line for 1D, candlestick for others
+// ── Chart ──────────────────────────────────────────────────────────────────────
+// Backend returns: { ticker, period, candles: [{x, o, h, l, c, v}] }
 async function loadChart(ticker, period) {
   period = period || _currentPeriod || '1y';
   try {
     const data = await apiFetch(`/api/chart/${ticker}?period=${period}`);
-    if (!data?.length) return;
-
+    if (!data?.candles?.length) return;   // backend returns data.candles
+    const candles = data.candles;
     const is1D = period === '1d';
-
     let opts;
     if (is1D) {
-      // Line chart for intraday
-      const lineData = data.map(d => ({ x: new Date(d.date || d.datetime).getTime(), y: d.close }));
+      // Line / area chart for intraday — use c (close) field
+      const lineData = candles.map(c => ({ x: c.x, y: c.c }));
       opts = {
         series: [{ name: ticker, data: lineData }],
-        chart: { type: 'line', height: 280, background: 'transparent', toolbar: { show: false }, animations: { enabled: false } },
+        chart: { type: 'area', height: 280, background: 'transparent', toolbar: { show: false }, animations: { enabled: false } },
         theme: { mode: 'dark' },
         stroke: { width: 2, curve: 'smooth', colors: ['#c8793d'] },
         fill: { type: 'gradient', gradient: { shade: 'dark', type: 'vertical', shadeIntensity: 0.3, gradientToColors: ['#0c0b09'], opacityFrom: 0.4, opacityTo: 0 } },
         xaxis: { type: 'datetime', labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' } }, axisBorder: { show: false }, axisTicks: { show: false } },
-        yaxis: { labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' }, formatter: v => '$'+v.toFixed(2) }, opposite: true },
+        yaxis: { labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' }, formatter: v => '$' + Number(v).toFixed(2) }, opposite: true },
         grid: { borderColor: '#2a2620', strokeDashArray: 4 },
         tooltip: { theme: 'dark', x: { format: 'HH:mm' } },
         markers: { size: 0 },
       };
     } else {
-      // Candlestick for other periods
-      const seriesData = data.map(d => ({ x: new Date(d.date).getTime(), y: [d.open, d.high, d.low, d.close] }));
+      // Candlestick — map o/h/l/c fields
+      const seriesData = candles.map(c => ({ x: c.x, y: [c.o, c.h, c.l, c.c] }));
       opts = {
-        series: [{ name: ticker, type: 'candlestick', data: seriesData }],
+        series: [{ name: ticker, data: seriesData, type: 'candlestick' }],
         chart: { type: 'candlestick', height: 280, background: 'transparent', toolbar: { show: false }, animations: { enabled: false } },
         theme: { mode: 'dark' },
         plotOptions: { candlestick: { colors: { upward: '#4ade80', downward: '#f87171' }, wick: { useFillColor: true } } },
         xaxis: { type: 'datetime', labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' } }, axisBorder: { show: false }, axisTicks: { show: false } },
-        yaxis: { labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' }, formatter: v => '$'+v.toFixed(0) }, opposite: true },
+        yaxis: { labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' }, formatter: v => '$' + Number(v).toFixed(0) }, opposite: true },
         grid: { borderColor: '#2a2620', strokeDashArray: 4 },
         tooltip: { theme: 'dark', x: { format: 'MMM dd yyyy' } },
       };
     }
-
     if (_chartInstance) { _chartInstance.destroy(); _chartInstance = null; }
     const el = document.getElementById('chart-container');
     if (el) {
@@ -832,11 +898,12 @@ async function loadChart(ticker, period) {
   } catch(e) { console.warn('Chart error:', e); }
 }
 
-// ── EPS Chart ────────────────────────────────────────────────────────────────
+// ── EPS Chart (Chart.js) ───────────────────────────────────────────────────────
+// Uses epsSuprises (backend typo). Each item: { period, actual, estimate, surprise }
 function renderEPSChart(surprises) {
   const canvas = document.getElementById('eps-canvas');
   if (!canvas || typeof Chart === 'undefined') return;
-  const labels   = surprises.map(s => s.date?.slice(0,7) || '');
+  const labels   = surprises.map(s => s.period || '');
   const actual   = surprises.map(s => s.actual);
   const estimate = surprises.map(s => s.estimate);
   new Chart(canvas, {
@@ -844,11 +911,13 @@ function renderEPSChart(surprises) {
     data: {
       labels,
       datasets: [
-        { label: 'Actual EPS', data: actual,   backgroundColor: '#4ade8080', borderColor: '#4ade80', borderWidth: 1 },
-        { label: 'Estimate',   data: estimate, backgroundColor: '#7a706040', borderColor: '#7a7060',  borderWidth: 1, type: 'line', fill: false, pointRadius: 3 }
+        { label: 'Actual EPS',  data: actual,   backgroundColor: '#4ade8080', borderColor: '#4ade80', borderWidth: 1 },
+        { label: 'Estimate',    data: estimate, backgroundColor: '#7a706040', borderColor: '#7a7060',  borderWidth: 1, type: 'line', fill: false, pointRadius: 3 }
       ]
     },
     options: {
+      responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend: { labels: { color: '#7a7060', font: { size: 10 } } } },
       scales: {
         x: { ticks: { color: '#7a7060', font: { size: 9, family: 'JetBrains Mono' } }, grid: { color: '#2a2620' } },
@@ -858,321 +927,444 @@ function renderEPSChart(surprises) {
   });
 }
 
-// ── News ──────────────────────────────────────────────────────────────────────
+// ── News ───────────────────────────────────────────────────────────────────────
+// Backend returns { articles: [{title, url, source, date, body}] }
 async function loadNews(ticker) {
   const el = document.getElementById('news-container');
   if (!el) return;
   try {
-    const articles = await apiFetch(`/api/news/${ticker}`);
-    if (!articles?.length) { el.innerHTML = '<div style="font-size:11px;color:var(--faint)">No news available</div>'; return; }
+    const data = await apiFetch(`/api/news/${ticker}`);
+    const articles = data?.articles || data || [];
+    if (!articles.length) { el.innerHTML = '<div style="font-size:11px;color:var(--faint)">No news available</div>'; return; }
     el.innerHTML = articles.map(a => `
       <div class="news-item">
-        <div class="news-title"><a href="${a.url||'#'}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
-        ${a.snippet ? `<div class="news-snippet">${esc(a.snippet.slice(0,160))}…</div>` : ''}
-        <div class="news-meta"><span class="news-src">${esc(a.source||'—')}</span><span>${a.date||''}</span></div>
+        <div class="news-title"><a href="${esc(a.url||'#')}" target="_blank" rel="noopener">${esc(a.title||'')}</a></div>
+        ${a.body ? `<div class="news-snippet">${esc(String(a.body).slice(0,160))}…</div>` : ''}
+        <div class="news-meta"><span class="news-src">${esc(a.source||'—')}</span><span>${esc(a.date||'')}</span></div>
       </div>`).join('');
-  } catch { el.innerHTML = '<div style="font-size:11px;color:var(--faint)">News unavailable</div>'; }
+  } catch(e) { el.innerHTML = '<div style="font-size:11px;color:var(--faint)">News unavailable</div>'; }
 }
 
-// ── Competition ───────────────────────────────────────────────────────────────
+// ── Competition ────────────────────────────────────────────────────────────────
+// Calls /api/competition/<ticker> AND /api/segments/<ticker> in parallel
 async function loadCompetition(ticker) {
   const panel = document.getElementById('tab-competition');
-  panel.innerHTML = `<div class="card"><div class="skel skel-chart"></div></div><div class="card"><div class="skel" style="height:200px"></div></div>`;
+  panel.innerHTML = `
+    <div class="card"><div class="skel skel-chart"></div></div>
+    <div class="card"><div class="skel" style="height:200px"></div></div>
+    <div class="card"><div class="skel" style="height:140px"></div></div>`;
   try {
-    const d = await apiFetch(`/api/competition/${ticker}`);
+    // Parallel fetch competition + segments
+    const [compData, segData] = await Promise.allSettled([
+      apiFetch(`/api/competition/${ticker}`),
+      apiFetch(`/api/segments/${ticker}`),
+    ]);
+    const d = compData.status === 'fulfilled' ? compData.value : {};
+    const s = segData.status  === 'fulfilled' ? segData.value  : {};
 
-    // HHI badge
-    const hhiClass = d.hhi >= 2500 ? 'hhi-high' : d.hhi >= 1500 ? 'hhi-mod' : 'hhi-low';
+    // ── Revenue Segments card (from /api/segments) ──
+    let segCardHTML = '';
+    if (s.segments?.length) {
+      const segColors = ['#c8793d','#8a5030','#4ade80','#60a5fa','#fbbf24','#a78bfa','#f87171','#34d399'];
+      const segLabels = s.segments.map(x => x.segment || '');
+      const segPcts   = s.segments.map(x => x.pct || 0);
 
-    // Segments
-    let segHTML = '<div style="font-size:11px;color:var(--faint)">No EDGAR segment data available</div>';
-    if (d.segments?.length) {
-      const total = d.segments.reduce((s,x) => s+x.value, 0);
-      const colors = ['#c8793d','#8a5030','#4ade80','#60a5fa','#fbbf24','#a78bfa','#f87171','#34d399'];
-      segHTML = d.segments.map((s,i) => `
-        <div class="seg-item">
-          <span class="seg-label" title="${s.label}">${s.label}</span>
-          <div class="seg-track"><div class="seg-fill" style="width:${(s.value/total*100).toFixed(1)}%;background:${colors[i%colors.length]}"></div></div>
-          <span class="seg-pct">${(s.value/total*100).toFixed(0)}%</span>
-        </div>`).join('');
-    }
+      const segTableRows = s.segments.map(x => `
+        <tr>
+          <td style="font-family:var(--sans);color:var(--muted)">${esc(x.segment||'')}</td>
+          <td>${esc(x.revenue||'—')}</td>
+          <td>${x.pct != null ? Number(x.pct).toFixed(1)+'%' : '—'}</td>
+          <td style="font-size:10px;color:var(--faint)">${esc(x.period||'')}</td>
+        </tr>`).join('');
 
-    // Peer table
-    const cols = ['Ticker','Name','Price','Mkt Cap','P/E','EV/EBITDA','Rev Growth','Gross Margin','Op Margin','D/E','ROE'];
-    const fmtV = (k,v) => {
-      if (v == null) return '<span style="color:var(--faint)">—</span>';
-      if (['revGrowth','grossMargin','opMargin','roe'].includes(k)) return (v*100).toFixed(1)+'%';
-      if (['pe','evEbitda'].includes(k)) return v.toFixed(1)+'×';
-      if (k === 'debtEquity') return v.toFixed(1);
-      if (k === 'mktCap') { const a=Math.abs(v); return a>=1e12?'$'+(v/1e12).toFixed(1)+'T':a>=1e9?'$'+(v/1e9).toFixed(1)+'B':'$'+(v/1e6).toFixed(0)+'M'; }
-      if (k === 'price') return '$'+v.toFixed(2);
-      return String(v);
-    };
-
-    let tableHTML = '<div style="overflow-x:auto"><table class="tbl"><thead><tr>';
-    cols.forEach(c => tableHTML += `<th>${c}</th>`);
-    tableHTML += '</tr></thead><tbody>';
-    (d.peerTable||[]).forEach(p => {
-      tableHTML += `<tr class="${p.isSubject?'subject':''}">`;
-      tableHTML += `<td>${p.ticker}</td><td style="font-family:var(--sans);color:var(--muted)">${p.name||''}</td>`;
-      ['price','mktCap','pe','evEbitda','revGrowth','grossMargin','opMargin','debtEquity','roe'].forEach(k => {
-        tableHTML += `<td>${fmtV(k,p[k])}</td>`;
-      });
-      tableHTML += '</tr>';
-    });
-    tableHTML += '</tbody></table></div>';
-
-    // Relative performance chart
-    let relPerfHTML = '<div style="font-size:11px;color:var(--faint)">No relative performance data</div>';
-    if (d.relPerf && Object.keys(d.relPerf).length) {
-      relPerfHTML = `<div id="rel-perf-chart" style="height:220px"></div>`;
-    }
-
-    // CHANGE 4: Gemini AI analysis card
-    let geminiHTML = '';
-    if (d.geminiAnalysis) {
-      geminiHTML = `
+      segCardHTML = `
         <div class="card">
           <div class="card-header">
-            <span class="card-title">AI Competitive Analysis</span>
-            <span class="card-meta ai-badge">✦ Gemini</span>
+            <span class="card-title">Revenue Segments</span>
+            <span class="card-meta">${esc(s.company||ticker)}</span>
           </div>
-          <div style="font-size:12px;line-height:1.7;color:var(--muted)">${d.geminiAnalysis}</div>
+          <div id="seg-donut" style="height:220px"></div>
+          <div style="overflow-x:auto;margin-top:10px">
+            <table class="tbl">
+              <thead><tr><th>Segment</th><th>Revenue</th><th>%</th><th>Period</th></tr></thead>
+              <tbody>${segTableRows}</tbody>
+            </table>
+          </div>
+          ${s.source ? `<div style="margin-top:8px;font-size:10px;color:var(--faint)">Source: <a href="${esc(s.source)}" target="_blank" style="color:var(--primary)">${esc(s.source)}</a></div>` : ''}
+          ${s.note   ? `<div style="margin-top:4px;font-size:10px;color:var(--faint)">${esc(s.note)}</div>` : ''}
+        </div>`;
+
+      // Render donut after DOM insert
+      setTimeout(() => {
+        const donutEl = document.getElementById('seg-donut');
+        if (!donutEl) return;
+        new ApexCharts(donutEl, {
+          series: segPcts,
+          labels: segLabels,
+          chart: { type: 'donut', height: 220, background: 'transparent' },
+          theme: { mode: 'dark' },
+          colors: segColors,
+          legend: { labels: { colors: '#7a7060' }, fontSize: '11px' },
+          dataLabels: { style: { fontSize: '10px', fontFamily: 'JetBrains Mono' } },
+          tooltip: { theme: 'dark' },
+          plotOptions: { pie: { donut: { size: '60%' } } },
+        }).render();
+      }, 100);
+    } else {
+      segCardHTML = `
+        <div class="card">
+          <div class="card-header"><span class="card-title">Revenue Segments</span></div>
+          <div style="font-size:11px;color:var(--faint)">Add Gemini API key to extract segments from IR press releases</div>
         </div>`;
     }
 
+    // ── Peer comparison table ──
+    // main: { ticker, name, price, mktCap, pe, fwdPe, evEbitda, revGrowth, beta, grossMargin }
+    // peers: same fields + sharedSegments, segmentOverlap
+    const main  = d.main  || {};
+    const peers = d.peers || [];
+
+    const peerCols = ['Ticker','Name','Price','Mkt Cap','P/E','Fwd P/E','EV/EBITDA','Rev Growth%','Gross Margin%','Beta','Shared Segments'];
+
+    const fmtPeerVal = (key, val) => {
+      if (val == null) return '<span style="color:var(--faint)">—</span>';
+      switch(key) {
+        case 'price':       return '$' + Number(val).toFixed(2);
+        case 'mktCap':      return String(val);  // already formatted string
+        case 'pe':          return Number(val).toFixed(1) + '×';
+        case 'fwdPe':       return Number(val).toFixed(1) + '×';
+        case 'evEbitda':    return Number(val).toFixed(1) + '×';
+        case 'revGrowth':   return Number(val).toFixed(1) + '%';
+        case 'grossMargin': return Number(val).toFixed(1) + '%';
+        case 'beta':        return Number(val).toFixed(2);
+        default:            return esc(String(val));
+      }
+    };
+
+    const renderPeerRow = (p, isMain) => {
+      const sharedChips = (p.sharedSegments?.length && p.segmentOverlap > 0)
+        ? p.sharedSegments.map(seg => `<span class="seg-chip">${esc(seg)}</span>`).join('')
+        : '';
+      return `<tr class="${isMain ? 'subject' : ''}">
+        <td>${esc(p.ticker||'')}</td>
+        <td style="font-family:var(--sans)">${esc(p.name||'')}</td>
+        <td>${fmtPeerVal('price', p.price)}</td>
+        <td>${fmtPeerVal('mktCap', p.mktCap)}</td>
+        <td>${fmtPeerVal('pe', p.pe)}</td>
+        <td>${fmtPeerVal('fwdPe', p.fwdPe)}</td>
+        <td>${fmtPeerVal('evEbitda', p.evEbitda)}</td>
+        <td>${fmtPeerVal('revGrowth', p.revGrowth)}</td>
+        <td>${fmtPeerVal('grossMargin', p.grossMargin)}</td>
+        <td>${fmtPeerVal('beta', p.beta)}</td>
+        <td>${sharedChips || '<span style="color:var(--faint)">—</span>'}</td>
+      </tr>`;
+    };
+
+    // Sort peers by segmentOverlap descending (backend should do this, but just in case)
+    const sortedPeers = [...peers].sort((a, b) => (b.segmentOverlap || 0) - (a.segmentOverlap || 0));
+
+    const peerTableHTML = `
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr>${peerCols.map(c => `<th>${c}</th>`).join('')}</tr></thead>
+          <tbody>
+            ${main.ticker ? renderPeerRow(main, true) : ''}
+            ${sortedPeers.map(p => renderPeerRow(p, false)).join('')}
+          </tbody>
+        </table>
+      </div>`;
+
+    // ── Relative performance chart ──
+    let relPerfHTML = '<div style="font-size:11px;color:var(--faint)">No relative performance data</div>';
+    if (d.relPerf?.length) {
+      relPerfHTML = `<div id="rel-perf-chart" style="height:240px"></div>`;
+    }
+
+    // ── Main segments from competition endpoint (for HHI reference) ──
+    const mainSegs = d.mainSegments?.length
+      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${d.mainSegments.map(s => `<span class="seg-chip">${esc(s)}</span>`).join('')}</div>`
+      : '';
+
     panel.innerHTML = `
+      ${segCardHTML}
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Revenue Segments</span>
-          <span class="card-meta">SEC EDGAR XBRL · 10-K</span>
+          <span class="card-title">Peer Comparison</span>
+          <span class="card-meta">Sorted by segment overlap</span>
         </div>
-        ${segHTML}
+        ${mainSegs}
+        ${peerTableHTML}
       </div>
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">HHI Market Concentration</span>
-          <span class="hhi-badge ${hhiClass}">${d.hhiLabel||''} · ${(d.hhi||0).toLocaleString()}</span>
-        </div>
-        ${tableHTML}
-      </div>
-      ${geminiHTML}
       <div class="card" style="margin-bottom:24px">
-        <div class="card-header"><span class="card-title">Relative Performance (1Y)</span></div>
+        <div class="card-header"><span class="card-title">Relative Performance (% change from start)</span></div>
         ${relPerfHTML}
       </div>`;
 
-    // Render rel perf chart
-    if (d.relPerf && Object.keys(d.relPerf).length) {
+    // Render relative performance chart
+    if (d.relPerf?.length) {
       setTimeout(() => renderRelPerf(d.relPerf), 100);
     }
   } catch(e) {
-    panel.innerHTML = `<div class="err-block">Failed to load competition data: ${e.message}</div>`;
+    panel.innerHTML = `<div class="err-block">Failed to load competition data: ${esc(e.message)}</div>`;
   }
 }
 
+// relPerf is an array of { ticker, data: [["date", value], ...] }
 function renderRelPerf(relPerf) {
   const el = document.getElementById('rel-perf-chart');
   if (!el) return;
-  const colors = ['#c8793d','#4ade80','#60a5fa','#fbbf24','#a78bfa','#f87171'];
-  const series = Object.entries(relPerf).map(([sym, pts], i) => ({
-    name: sym,
-    data: pts.map(p => ({ x: new Date(p.date).getTime(), y: p.value })),
+  const colors = ['#c8793d','#4ade80','#60a5fa','#fbbf24','#a78bfa','#f87171','#34d399','#fb923c'];
+  const series = relPerf.map((item, i) => ({
+    name: item.ticker,
+    data: (item.data || []).map(pt => ({ x: new Date(pt[0]).getTime(), y: pt[1] })),
     color: colors[i % colors.length],
   }));
   new ApexCharts(el, {
     series,
-    chart: { type: 'line', height: 220, background: 'transparent', toolbar: { show: false }, animations: { enabled: false } },
+    chart: { type: 'line', height: 240, background: 'transparent', toolbar: { show: false }, animations: { enabled: false } },
     theme: { mode: 'dark' },
     stroke: { width: 2, curve: 'smooth' },
     xaxis: { type: 'datetime', labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' } }, axisBorder: { show: false } },
-    yaxis: { labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' }, formatter: v => v.toFixed(0) } },
+    yaxis: { labels: { style: { colors: '#7a7060', fontSize: '10px', fontFamily: 'JetBrains Mono' }, formatter: v => v.toFixed(1) + '%' } },
     grid: { borderColor: '#2a2620', strokeDashArray: 4 },
     legend: { labels: { colors: '#7a7060' }, fontSize: '10px' },
-    tooltip: { theme: 'dark', x: { format: 'MMM dd yyyy' } },
+    tooltip: { theme: 'dark', x: { format: 'MMM dd yyyy' }, y: { formatter: v => v.toFixed(2) + '%' } },
   }).render();
 }
 
-// ── Management ────────────────────────────────────────────────────────────────
+// ── Management ─────────────────────────────────────────────────────────────────
+// Backend returns: officers, insiders, institutions, defProxy
 async function loadManagement(ticker) {
   const panel = document.getElementById('tab-management');
   panel.innerHTML = `<div class="card"><div class="skel" style="height:200px"></div></div>`;
   try {
     const d = await apiFetch(`/api/management/${ticker}`);
 
-    const officersHTML = d.officers?.length ? `
-      <table class="tbl" style="font-family:var(--sans)">
-        <thead><tr><th>Name</th><th>Title</th><th>Age</th><th>Total Pay</th></tr></thead>
-        <tbody>${d.officers.map(o => `
-          <tr>
-            <td style="color:var(--text);font-weight:500">${esc(o.name||'')}</td>
-            <td style="font-family:var(--sans);color:var(--muted)">${esc(o.title||'')}</td>
-            <td>${o.age||'—'}</td>
-            <td>${o.totalPay ? '$'+(o.totalPay/1e6).toFixed(1)+'M' : '—'}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>` : '<div style="font-size:11px;color:var(--faint)">No officer data</div>';
+    // Officers — pay is already a formatted string
+    const officersHTML = d.officers?.length
+      ? `<table class="tbl" style="font-family:var(--sans)">
+          <thead><tr><th>Name</th><th>Title</th><th>Age</th><th>Total Pay</th></tr></thead>
+          <tbody>${d.officers.map(o => `
+            <tr>
+              <td style="color:var(--text);font-weight:500;font-family:var(--sans)">${esc(o.name||'')}</td>
+              <td style="font-family:var(--sans);color:var(--muted)">${esc(o.title||'')}</td>
+              <td>${o.age != null ? esc(String(o.age)) : '—'}</td>
+              <td>${o.pay || '—'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>`
+      : '<div style="font-size:11px;color:var(--faint)">No officer data</div>';
 
-    const insHTML = d.insiders?.length ? `
-      <div style="overflow-x:auto;max-height:220px">
-      <table class="tbl">
-        <thead><tr><th>Date</th><th>Name</th><th>Shares</th><th>Value</th><th>Transaction</th></tr></thead>
-        <tbody>${d.insiders.slice(0,20).map(r => `
-          <tr>
-            <td>${r.Date||r.date||'—'}</td>
-            <td style="font-family:var(--sans);color:var(--muted)">${esc(r.Insider||r['Insider Roster Holders']||r.Name||'—')}</td>
-            <td>${r.Shares?.toLocaleString() || r.shares?.toLocaleString() || '—'}</td>
-            <td>${r.Value ? '$'+(r.Value/1e6).toFixed(2)+'M' : r.value ? '$'+(r.value/1e6).toFixed(2)+'M' : '—'}</td>
-            <td>${esc(r.Transaction||r['Transaction Text']||r.transactionText||'—')}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table></div>` : '<div style="font-size:11px;color:var(--faint)">No insider transaction data</div>';
+    // Insiders — value is already a formatted string
+    const insHTML = d.insiders?.length
+      ? `<div style="overflow-x:auto;max-height:220px">
+          <table class="tbl">
+            <thead><tr><th>Date</th><th>Name</th><th>Relation</th><th>Transaction</th><th>Shares</th><th>Value</th></tr></thead>
+            <tbody>${d.insiders.slice(0, 20).map(r => `
+              <tr>
+                <td>${esc(r.date||'—')}</td>
+                <td style="font-family:var(--sans);color:var(--muted)">${esc(r.name||'—')}</td>
+                <td style="font-family:var(--sans)">${esc(r.relation||'—')}</td>
+                <td>${esc(r.transaction||'—')}</td>
+                <td>${r.shares != null ? Number(r.shares).toLocaleString() : '—'}</td>
+                <td>${r.value || '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`
+      : '<div style="font-size:11px;color:var(--faint)">No insider transaction data</div>';
 
-    const instHTML = d.institutionalHolders?.length ? `
-      <table class="tbl">
-        <thead><tr><th>Holder</th><th>Shares</th><th>% Held</th><th>Value</th></tr></thead>
-        <tbody>${d.institutionalHolders.slice(0,10).map(r => {
-          const name = r.Holder || r['Holder Name'] || r.holder || '';
-          const shares = r.Shares || r.shares || '';
-          const pct  = r['% Out'] || r.pctHeld || '';
-          const val  = r.Value || r.value || '';
-          return `<tr><td style="font-family:var(--sans);color:var(--muted)">${esc(name)}</td><td>${typeof shares==='number'?shares.toLocaleString():shares}</td><td>${pct}</td><td>${typeof val==='number'?'$'+(val/1e6).toFixed(1)+'M':val}</td></tr>`;
-        }).join('')}
-        </tbody>
-      </table>` : '<div style="font-size:11px;color:var(--faint)">No institutional holder data</div>';
+    // Institutions — value already formatted
+    const instHTML = d.institutions?.length
+      ? `<table class="tbl">
+          <thead><tr><th>Holder</th><th>Shares</th><th>% Held</th><th>Value</th></tr></thead>
+          <tbody>${d.institutions.slice(0, 10).map(r => `
+            <tr>
+              <td style="font-family:var(--sans);color:var(--muted)">${esc(r.holder||'')}</td>
+              <td>${r.shares != null ? Number(r.shares).toLocaleString() : '—'}</td>
+              <td>${r.pctHeld != null ? Number(r.pctHeld).toFixed(2)+'%' : '—'}</td>
+              <td>${r.value || '—'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>`
+      : '<div style="font-size:11px;color:var(--faint)">No institutional holder data</div>';
 
     panel.innerHTML = `
-      <div class="card"><div class="card-header"><span class="card-title">Key Executives</span>${d.def14aUrl?`<a href="${d.def14aUrl}" target="_blank" style="font-size:10px;color:var(--primary)">DEF 14A →</a>`:''}</div>${officersHTML}</div>
-      <div class="card"><div class="card-header"><span class="card-title">Insider Transactions</span><span class="card-meta">Yahoo Finance</span></div>${insHTML}</div>
-      <div class="card" style="margin-bottom:24px"><div class="card-header"><span class="card-title">Institutional Holders</span></div>${instHTML}</div>`;
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Key Executives</span>
+          ${d.defProxy ? `<a href="${esc(d.defProxy)}" target="_blank" style="font-size:10px;color:var(--primary)">DEF 14A →</a>` : ''}
+        </div>
+        ${officersHTML}
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">Insider Transactions</span><span class="card-meta">SEC Filings / FMP</span></div>
+        ${insHTML}
+      </div>
+      <div class="card" style="margin-bottom:24px">
+        <div class="card-header"><span class="card-title">Institutional Holders</span></div>
+        ${instHTML}
+      </div>`;
   } catch(e) {
-    panel.innerHTML = `<div class="err-block">Failed to load management data: ${e.message}</div>`;
+    panel.innerHTML = `<div class="err-block">Failed to load management data: ${esc(e.message)}</div>`;
   }
 }
 
-// ── Porter's ─────────────────────────────────────────────────────────────────
-// CHANGE 5: rating badge + AI synthesis per force
+// ── Porter's ───────────────────────────────────────────────────────────────────
+// Backend returns: { ticker, company, forces: [{ name, score, rationale, articles }] }
+// 5 forces: Competitive Rivalry, Supplier Power, Buyer Power, Threat of Substitution, Threat of New Entry
 async function loadPorters(ticker) {
   const panel = document.getElementById('tab-porters');
-  panel.innerHTML = Array(6).fill('<div class="card"><div class="skel" style="height:100px"></div></div>').join('');
+  panel.innerHTML = Array(5).fill('<div class="card"><div class="skel" style="height:100px"></div></div>').join('');
   try {
     const d = await apiFetch(`/api/porters/${ticker}`);
-    const forces = d.forces || {};
-    const forceKeys = ['newEntrants','supplierPower','buyerPower','substitutes','rivalry'];
-    const forceLabels = { newEntrants:'Threat of New Entrants', supplierPower:'Bargaining Power of Suppliers', buyerPower:'Bargaining Power of Buyers', substitutes:'Threat of Substitutes', rivalry:'Competitive Rivalry' };
-    const forceIcons  = { newEntrants:'⚡', supplierPower:'🔗', buyerPower:'🛒', substitutes:'🔄', rivalry:'⚔️' };
+    const forces = d.forces || [];
 
-    // Helper: rating badge
-    function ratingBadge(rating) {
-      if (!rating) return '';
-      const r = rating.toUpperCase();
-      const cls = r === 'LOW' ? 'force-rating-low' : r === 'MEDIUM' ? 'force-rating-medium' : r === 'HIGH' ? 'force-rating-high' : 'force-rating-insufficient';
-      return `<span class="force-rating ${cls}">${rating}</span>`;
+    const FORCE_ORDER = [
+      'Competitive Rivalry',
+      'Supplier Power',
+      'Buyer Power',
+      'Threat of Substitution',
+      'Threat of New Entry',
+    ];
+
+    // Score bar color
+    function scoreBarColor(score) {
+      if (score <= 3) return '#4ade80';
+      if (score <= 6) return '#fbbf24';
+      return '#f87171';
     }
 
-    const forceCardsHTML = forceKeys.map(k => {
-      const f = forces[k] || {};
-      const ev = f.evidence || [];
+    // Sort forces into the canonical order
+    const sortedForces = FORCE_ORDER.map(name => forces.find(f => f.name === name) || { name, score: null, rationale: null, articles: [] });
 
-      // AI synthesis block
-      let synthesisHTML = '';
-      if (f.analysisText) {
-        synthesisHTML = `
-          <div class="ai-synthesis-box">
-            <div class="ai-synthesis-label">✦ AI Synthesis</div>
-            <div class="ai-synthesis-text">${esc(f.analysisText)}</div>
-          </div>
-          <div style="height:1px;background:var(--border);margin:10px 0"></div>`;
+    const forceCardsHTML = sortedForces.map(f => {
+      const articles = f.articles || [];
+
+      // Score bar
+      let scoreHTML;
+      if (f.score != null) {
+        const pct = (f.score / 10 * 100).toFixed(1);
+        const color = scoreBarColor(f.score);
+        scoreHTML = `
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+            <div class="score-bar-wrap" style="flex:1">
+              <div class="score-bar-fill" style="width:${pct}%;background:${color}"></div>
+            </div>
+            <span style="font-family:var(--mono);font-size:11px;color:${color};font-weight:600;min-width:28px">${Number(f.score).toFixed(1)}/10</span>
+          </div>`;
+      } else {
+        scoreHTML = `<div style="font-size:10px;color:var(--faint);margin-bottom:8px">Add Gemini key for AI scoring</div>`;
       }
 
-      const evHTML = ev.length ? ev.map(e => `
-        <div class="evidence-item">
-          <div class="evidence-text">${esc(e.title||e.text||'')}${e.snippet ? '<br><span style="color:var(--faint)">' + esc(e.snippet.slice(0,200)) + '</span>' : ''}</div>
-          <div class="evidence-meta"><span class="evidence-src">${esc(e.source||'')}</span><span class="evidence-date">${e.date||''}</span></div>
-        </div>`) .join('') : `<div class="no-evidence">No evidence retrieved. Add newsapi.ai and newsapi.org keys in the sidebar for richer coverage. Falls back to Google News RSS.</div>`;
+      // Rationale / AI synthesis
+      const rationaleHTML = f.rationale
+        ? `<div class="ai-synthesis-box">
+            <div class="ai-synthesis-label">✦ Gemini</div>
+            <div class="ai-synthesis-text">${esc(f.rationale)}</div>
+          </div>`
+        : '';
+
+      // Article evidence
+      const articlesHTML = articles.length
+        ? articles.map(a => `
+            <div class="evidence-item">
+              <div class="evidence-text">
+                <a href="${esc(a.url||'#')}" target="_blank" rel="noopener" style="color:var(--text)">${esc(a.title||'')}</a>
+                ${a.body ? `<br><span style="color:var(--faint)">${esc(String(a.body).slice(0,200))}</span>` : ''}
+              </div>
+              <div class="evidence-meta">
+                <span class="evidence-src">${esc(a.source||'')}</span>
+                <span class="evidence-date">${esc(a.date||'')}</span>
+              </div>
+            </div>`)
+          .join('')
+        : `<div class="no-evidence">No evidence retrieved. Add newsapi.ai and newsapi.org keys in the sidebar for richer coverage.</div>`;
 
       return `
         <div class="card">
           <div class="force-title">
-            <span>${forceIcons[k]} ${forceLabels[k]}</span>
-            <span style="display:flex;align-items:center;gap:8px">
-              ${ratingBadge(f.rating)}
-              <span class="source-count">${f.count||0} source${f.count!==1?'s':''}</span>
-            </span>
+            <span>${esc(f.name)}</span>
+            <span class="source-count">${articles.length} source${articles.length !== 1 ? 's' : ''}</span>
           </div>
-          ${synthesisHTML}
-          ${evHTML}
+          ${scoreHTML}
+          ${rationaleHTML}
+          ${articlesHTML}
         </div>`;
     }).join('');
 
-    const competitorsHTML = d.competitors?.length ? `
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px">
-        ${d.competitors.map(c => `
-          <div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px 10px;min-width:120px">
-            <div style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--primary)">${c.ticker}</div>
-            <div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(c.name||'')}</div>
-            ${c.mktCap ? `<div style="font-size:10px;color:var(--faint);margin-top:2px;font-family:var(--mono)">${fmtBig(c.mktCap)}</div>` : ''}
-          </div>`).join('')}
-      </div>
-      <div style="font-size:10px;color:var(--faint)">Identified via SEC EDGAR SIC code · ${d.industry||''}</div>` : '<div style="font-size:11px;color:var(--faint)">No competitors identified</div>';
-
     panel.innerHTML = `
       <div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:11px;color:var(--muted);line-height:1.6">
-        <strong style="color:var(--primary)">Evidence-only.</strong> All content sourced directly from newsapi.ai, newsapi.org, FMP news, and SEC EDGAR 10-K filings.
+        <strong style="color:var(--primary)">Porter's Five Forces</strong> for ${esc(d.company || ticker)}.
+        ${d.forces?.length ? '' : 'Add news API keys and Gemini key for full analysis.'}
       </div>
-      <div class="card"><div class="card-header"><span class="card-title">Identified Competitors</span><span class="card-meta">EDGAR SIC · Yahoo Finance</span></div>${competitorsHTML}</div>
       ${forceCardsHTML}`;
   } catch(e) {
-    panel.innerHTML = `<div class="err-block">Failed to load Porter's data: ${e.message}</div>`;
+    panel.innerHTML = `<div class="err-block">Failed to load Porter's data: ${esc(e.message)}</div>`;
   }
 }
 
-// ── Macro ─────────────────────────────────────────────────────────────────────
-// CHANGE 6: Show Gemini synthesis above raw news for Panel A and Panel B
+// ── Macro ──────────────────────────────────────────────────────────────────────
+// Backend returns: { ticker, sector, industry, cyclical, secular, cyclicalSummary, secularSummary, statistaStats }
 async function loadMacro(ticker) {
   const panel = document.getElementById('tab-macro');
   panel.innerHTML = '<div class="card"><div class="skel" style="height:300px"></div></div>';
   try {
     const d = await apiFetch(`/api/macro/${ticker}`);
 
-    const segTagsHTML = d.segmentNames?.length ? `
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">
-        ${d.segmentNames.map(s => `<span style="background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:3px 10px;font-size:11px;color:var(--muted)">${esc(s)}</span>`).join('')}
-      </div>
-      <div style="font-size:10px;color:var(--faint)">Segments identified from SEC EDGAR XBRL 10-K — used as macro search queries below</div>` :
-      `<div style="font-size:11px;color:var(--faint)">No EDGAR XBRL segments found. Using industry: ${esc(d.industry||d.sector||ticker)}</div>`;
-
+    // Article renderer
     const renderArticles = (articles, label) => {
       if (!articles?.length) return `<div style="font-size:11px;color:var(--faint);padding:8px 0">No ${label} articles retrieved. Add newsapi.ai / newsapi.org keys for live coverage.</div>`;
       return articles.map(a => `
         <div class="news-item">
-          <div class="news-title"><a href="${a.url||'#'}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
-          ${a.snippet ? `<div class="news-snippet">${esc(a.snippet.slice(0,220))}…</div>` : ''}
-          <div class="news-meta"><span class="news-src">${esc(a.source||'—')}</span><span>${a.date||''}</span></div>
+          <div class="news-title"><a href="${esc(a.url||'#')}" target="_blank" rel="noopener">${esc(a.title||'')}</a></div>
+          ${a.body ? `<div class="news-snippet">${esc(String(a.body).slice(0,220))}…</div>` : ''}
+          <div class="news-meta"><span class="news-src">${esc(a.source||'—')}</span><span>${esc(a.date||'')}</span></div>
         </div>`).join('');
     };
 
-    // CHANGE 6: AI synthesis blocks
-    const cyclicalSynthesisHTML = d.cyclicalSynthesis ? `
-      <div class="ai-synthesis-box" style="margin-bottom:10px">
-        <div class="ai-synthesis-label">✦ AI Synthesis</div>
-        <div class="ai-synthesis-text">${esc(d.cyclicalSynthesis)}</div>
-      </div>
-      <div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Source Articles</div>` : '';
+    // Cyclical summary
+    const cyclicalSynthesisHTML = d.cyclicalSummary
+      ? `<div class="ai-synthesis-box" style="margin-bottom:10px">
+          <div class="ai-synthesis-label">✦ Gemini + Statista</div>
+          <div class="ai-synthesis-text">${esc(d.cyclicalSummary)}</div>
+        </div>
+        <div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Source Articles</div>`
+      : '';
 
-    const secularSynthesisHTML = d.secularSynthesis ? `
-      <div class="ai-synthesis-box" style="margin-bottom:10px">
-        <div class="ai-synthesis-label">✦ AI Synthesis</div>
-        <div class="ai-synthesis-text">${esc(d.secularSynthesis)}</div>
-      </div>
-      <div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Source Articles</div>` : '';
+    // Secular summary
+    const secularSynthesisHTML = d.secularSummary
+      ? `<div class="ai-synthesis-box" style="margin-bottom:10px">
+          <div class="ai-synthesis-label">✦ Gemini + Statista</div>
+          <div class="ai-synthesis-text">${esc(d.secularSummary)}</div>
+        </div>
+        <div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Source Articles</div>`
+      : '';
+
+    // Statista stats
+    let statistaHTML = '';
+    if (d.statistaStats?.length) {
+      statistaHTML = `
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Statista Industry Data</span>
+            <span class="card-meta ai-badge">✦ Statista</span>
+          </div>
+          <div style="font-size:10px;color:var(--faint);margin-bottom:8px">Statista industry data enrichment is applied server-side.</div>
+          ${d.statistaStats.map(stat => `
+            <div class="statista-item">
+              <div class="statista-title">${esc(stat.omnipub_title || stat.title || '')}</div>
+              <div class="statista-body">${esc(String(stat.content||'').slice(0,200))}</div>
+              ${stat.view_source_url ? `<a href="${esc(stat.view_source_url)}" target="_blank" style="font-size:10px;color:var(--primary);margin-top:4px;display:inline-block">View source →</a>` : ''}
+            </div>`).join('')}
+        </div>`;
+    }
 
     panel.innerHTML = `
       <div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:11px;color:var(--muted);line-height:1.6">
-        <strong style="color:var(--primary)">Live news only.</strong> Content sourced from newsapi.ai, newsapi.org, and Google News RSS based on EDGAR product segments. No assumptions.
+        <strong style="color:var(--primary)">Macro analysis</strong> for ${esc(d.sector || ticker)} — ${esc(d.industry || '')}.
+        Content sourced from newsapi.ai, newsapi.org, and Google News based on EDGAR product segments.
       </div>
-
-      <div class="card"><div class="card-header"><span class="card-title">Revenue Segments</span><span class="card-meta">SEC EDGAR XBRL · drives search queries</span></div>${segTagsHTML}</div>
 
       <div class="card">
         <div class="card-header"><span class="card-title">Panel A — Cyclical Factors</span><span class="card-meta">Recent articles ≤6 months</span></div>
@@ -1180,19 +1372,35 @@ async function loadMacro(ticker) {
         ${renderArticles(d.cyclical, 'cyclical')}
       </div>
 
-      <div class="card" style="margin-bottom:24px">
+      <div class="card">
         <div class="card-header"><span class="card-title">Panel B — Secular Trends</span><span class="card-meta">Structural / long-term context</span></div>
         ${secularSynthesisHTML}
         ${renderArticles(d.secular, 'secular')}
-      </div>`;
+      </div>
+
+      ${statistaHTML}
+
+      <div style="font-size:10px;color:var(--faint);padding:8px 0 24px">Statista industry data enrichment is applied server-side when a Statista API key is configured.</div>`;
   } catch(e) {
-    panel.innerHTML = `<div class="err-block">Failed to load macro data: ${e.message}</div>`;
+    panel.innerHTML = `<div class="err-block">Failed to load macro data: ${esc(e.message)}</div>`;
   }
 }
 
-// ── Utils ─────────────────────────────────────────────────────────────────────
-function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function fmtBig(v) { if (!v) return ''; const a=Math.abs(v); if (a>=1e12) return '$'+(v/1e12).toFixed(1)+'T'; if (a>=1e9) return '$'+(v/1e9).toFixed(1)+'B'; if (a>=1e6) return '$'+(v/1e6).toFixed(0)+'M'; return '$'+v.toLocaleString(); }
+// ── Utils ──────────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function fmtBig(v) {
+  if (v == null) return '';
+  const n = typeof v === 'string' ? parseFloat(v.replace(/[^0-9.-]/g,'')) : v;
+  if (isNaN(n)) return String(v);
+  const a = Math.abs(n);
+  if (a >= 1e12) return '$' + (n / 1e12).toFixed(1) + 'T';
+  if (a >= 1e9)  return '$' + (n / 1e9).toFixed(1)  + 'B';
+  if (a >= 1e6)  return '$' + (n / 1e6).toFixed(0)  + 'M';
+  return '$' + n.toLocaleString();
+}
 
 // Init watchlist
 renderWatchlist();
@@ -1222,44 +1430,24 @@ renderWatchlist();
     }
     var all=clone.querySelectorAll('*');
     for(var i=0;i<all.length;i++){
-      var st=all[i].style.cssText;
-      if(st&&st.indexOf('url(')>=0){
-        all[i].style.cssText=st.replace(/url\(["']?(?!data:)[^)"']*["']?\)/gi,'none');
-      }
+      var el=all[i];
+      ['backgroundImage','listStyleImage','borderImage','borderImageSource'].forEach(function(p){
+        var v=el.style[p]||'';
+        if(v&&v!=='none'&&!v.includes('data:'))el.style[p]='none';
+      });
     }
   }
-  window.addEventListener('message',function(e){
-    if(!e.data||e.data.type!=='INLINE_EDIT_CAPTURE_REQUEST')return;
-    var scrollX=window.scrollX||window.pageXOffset||0;
-    var scrollY=window.scrollY||window.pageYOffset||0;
-    var w=window.innerWidth,h=window.innerHeight;
-    try{
-      var clone=document.documentElement.cloneNode(true);
-      var rm=clone.querySelectorAll('script,link[rel="stylesheet"],style');
-      for(var i=0;i<rm.length;i++){rm[i].remove();}
-      inlineAll(document.documentElement,clone);
-      stripExternal(clone);
-      var html=new XMLSerializer().serializeToString(clone);
-      var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'">'
-        +'<foreignObject width="100%" height="100%">'
-        +'<div xmlns="http://www.w3.org/1999/xhtml" style="width:'+w+'px;height:'+h+'px;overflow:hidden">'
-        +'<div style="transform:translate(-'+scrollX+'px,-'+scrollY+'px);transform-origin:top left">'
-        +html+'</div></div></foreignObject></svg>';
-      var svgUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
-      var img=new Image();
-      img.onload=function(){
-        var c=document.createElement('canvas');c.width=w;c.height=h;
-        c.getContext('2d').drawImage(img,0,0);
-        window.parent.postMessage({type:'INLINE_EDIT_SCREENSHOT_RESULT',dataUrl:c.toDataURL('image/png'),scrollX:scrollX,scrollY:scrollY},'*');
-      };
-      img.onerror=function(){
-        window.parent.postMessage({type:'INLINE_EDIT_SCREENSHOT_RESULT',dataUrl:null,scrollX:scrollX,scrollY:scrollY},'*');
-      };
-      img.src=svgUrl;
-    }catch(err){
-      window.parent.postMessage({type:'INLINE_EDIT_SCREENSHOT_RESULT',dataUrl:null,scrollX:scrollX,scrollY:scrollY},'*');
-    }
+  var mo=new MutationObserver(function(){
+    var orig=document.documentElement;
+    var clone=orig.cloneNode(true);
+    inlineAll(orig,clone);
+    stripExternal(clone);
+    var scripts=clone.querySelectorAll('script,noscript,style,link');
+    for(var i=0;i<scripts.length;i++)scripts[i].remove();
+    window.parent.postMessage({type:'pplx-inline-snapshot',html:clone.outerHTML},'*');
   });
+  mo.observe(document.body,{childList:true,subtree:true,attributes:true,characterData:true});
 })();
-</script></body>
+</script>
+</body>
 </html>
