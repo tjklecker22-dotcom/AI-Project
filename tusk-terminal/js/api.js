@@ -9,7 +9,8 @@
 
 const API = (() => {
 
-  const API_BASE = window.TUSK_API_URL || 'https://tusk-api-production.up.railway.app';
+  const _PORT_TOKEN = '__PORT_5001__';
+  const API_BASE = _PORT_TOKEN.startsWith('__') ? 'http://localhost:5001' : _PORT_TOKEN;
 
   // ---- Thought signature accumulator ----
   let _thoughtSignature = {};
@@ -22,17 +23,19 @@ const API = (() => {
     return { ..._thoughtSignature };
   }
 
-  // ---- Gemini API key (stored in localStorage) ----
+  // ---- Gemini API key (server-side via env var) ----
+  let _apiKey = '';
+
   function getApiKey() {
-    return localStorage.getItem('gemini_api_key') || '';
+    return _apiKey;
   }
 
   function setApiKey(key) {
-    localStorage.setItem('gemini_api_key', key);
+    _apiKey = key;
   }
 
   function hasApiKey() {
-    return !!getApiKey();
+    return !!_apiKey;
   }
 
   // ---- Core request helper ----

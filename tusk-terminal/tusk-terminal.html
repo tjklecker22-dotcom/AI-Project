@@ -64,65 +64,13 @@
       </div>
     </div>
 
-    <!-- API Keys -->
+    <!-- API Status -->
     <div class="sidebar-section">
-      <div class="api-keys-toggle" id="keys-toggle">
-        <span>API Keys</span>
-        <span class="toggle-arrow">▼</span>
+      <div style="display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-xs);color:var(--color-text-muted)">
+        <span id="api-status" class="api-status" style="font-size:10px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--color-surface-2);color:var(--color-text-faint)">Checking API…</span>
       </div>
-
-      <div class="api-keys-body" id="keys-body">
-        <div id="key-error" style="display:none;font-size:var(--text-xs);color:var(--color-negative);padding:var(--space-2) 0"></div>
-
-        <div class="key-field-group">
-          <label class="key-field-label" for="key-fmp">
-            FMP Key <span class="required">*</span>
-          </label>
-          <input id="key-fmp" class="input-field key-input" type="password" placeholder="financialmodelingprep.com" autocomplete="off" />
-        </div>
-
-        <div class="key-field-group">
-          <label class="key-field-label" for="key-fred">
-            FRED Key <span class="optional">(macro tab)</span>
-          </label>
-          <input id="key-fred" class="input-field key-input" type="password" placeholder="fred.stlouisfed.org" autocomplete="off" />
-        </div>
-
-        <div class="key-field-group">
-          <label class="key-field-label" for="key-news">
-            News API <span class="optional">(optional)</span>
-          </label>
-          <input id="key-news" class="input-field key-input" type="password" placeholder="newsapi.org" autocomplete="off" />
-        </div>
-
-        <div class="key-field-group">
-          <label class="key-field-label" for="key-gcs">
-            Google CSE Key <span class="optional">(optional · industry research)</span>
-          </label>
-          <input id="key-gcs" class="input-field key-input" type="password" placeholder="Google Custom Search API key" autocomplete="off" />
-        </div>
-
-        <div class="key-field-group">
-          <label class="key-field-label" for="key-gcs-cx">
-            Google CSE ID <span class="optional">(optional · cx= value)</span>
-          </label>
-          <input id="key-gcs-cx" class="input-field key-input" type="text" placeholder="cx: xxxxxxxxxxxxxxxxx" autocomplete="off" />
-        </div>
-
-        <div class="key-field-group">
-          <label class="key-field-label" for="key-llm">
-            LLM API <span class="optional">(optional · Porter's/Macro AI)</span>
-          </label>
-          <input id="key-llm" class="input-field key-input" type="password" placeholder="sk-... or gemini:AIza..." autocomplete="off" />
-          <span style="font-size:10px;color:var(--color-text-faint);line-height:1.4">Prefix with <code style="color:var(--color-primary)">gemini:</code> for Gemini. Default: OpenAI gpt-4o-mini.</span>
-        </div>
-      </div>
-
-      <!-- Keys Configured Badge -->
-      <div class="keys-configured" id="keys-configured" style="display:none">
-        <span>🔑</span>
-        <span>Keys configured</span>
-        <button id="reset-keys">Reset</button>
+      <div style="font-size:10px;color:var(--color-text-faint);margin-top:var(--space-1);line-height:1.4">
+        yfinance + Gemini 3 Flash
       </div>
     </div>
 
@@ -157,8 +105,9 @@
         <div class="hero-tagline">Deep-Dive Equity Research</div>
       </div>
       <div style="text-align:center;max-width:420px;font-size:var(--text-xs);color:var(--color-text-faint);line-height:1.7">
-        Enter a ticker and your FMP API key in the sidebar,<br>
-        then click <strong style="color:var(--color-primary)">Dive In</strong> to launch the full research dashboard.
+        Enter a ticker in the sidebar and click
+        <strong style="color:var(--color-primary)">Dive In</strong> to launch the full research dashboard.<br>
+        Powered by yfinance + Gemini AI with Google Search grounding.
       </div>
       <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:var(--space-4);max-width:520px;width:100%">
         <div style="text-align:center;padding:var(--space-3);background:var(--color-surface-2);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md)"><div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text-muted)">Overview</div></div>

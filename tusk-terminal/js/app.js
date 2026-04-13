@@ -1,6 +1,7 @@
 /* ============================================================
    TUSK TERMINAL — app.js
    Main app controller, routing, state management
+   Rewired for yfinance + Gemini backend (no FMP keys needed)
    ============================================================ */
 
 'use strict';
@@ -12,9 +13,9 @@ const App = (() => {
     ticker:      '',
     tab:         'overview',
     watchlist:   [],
-    keysSet:     false,
     loadedTabs:  new Set(),
-    priceInterval: null
+    priceInterval: null,
+    headerCache: {}    // cache overview quantitative for header
   };
 
   const TABS = [
@@ -40,10 +41,23 @@ const App = (() => {
     // Check hash on load
     const route = Utils.getHashRoute();
     if (route.ticker) {
-      // Restore from URL
       const tickerInput = $('ticker-input');
       if (tickerInput) tickerInput.value = route.ticker;
     }
+
+    // Run a quick health check on the API
+    API.healthCheck().then(result => {
+      const statusEl = $('api-status');
+      if (statusEl) {
+        if (result.status === 'ok') {
+          statusEl.textContent = 'API Connected';
+          statusEl.className = 'api-status connected';
+        } else {
+          statusEl.textContent = 'API Offline';
+          statusEl.className = 'api-status offline';
+        }
+      }
+    });
   }
 
   // ---- Sidebar ----
@@ -58,7 +72,7 @@ const App = (() => {
       });
     }
 
-    // API Keys toggle
+    // API Keys toggle (kept for any optional key UI)
     const keysToggle = $('keys-toggle');
     const keysBody   = $('keys-body');
     if (keysToggle && keysBody) {
@@ -68,10 +82,6 @@ const App = (() => {
           keysBody.classList.contains('collapsed') ? '▶' : '▼';
       });
     }
-
-    // Reset keys
-    const resetKeys = $('reset-keys');
-    if (resetKeys) resetKeys.addEventListener('click', showKeyFields);
 
     // Mobile sidebar toggle
     const mobileToggle = $('mobile-sidebar-toggle');
@@ -92,6 +102,7 @@ const App = (() => {
     if (refreshBtn) refreshBtn.addEventListener('click', () => {
       if (state.ticker) {
         state.loadedTabs.clear();
+        delete state.headerCache[state.ticker];
         switchTab(state.tab, true);
       }
     });
@@ -109,53 +120,10 @@ const App = (() => {
       return;
     }
 
-    // Validate FMP key
-    const fmpKey = $('key-fmp')?.value?.trim();
-    if (!state.keysSet && !fmpKey) {
-      $('keys-body')?.classList.remove('collapsed');
-      $('key-fmp')?.focus();
-      showKeyError('FMP API key is required');
-      return;
-    }
-
-    if (!state.keysSet) {
-      const fredKey  = $('key-fred')?.value?.trim();
-      const newsKey  = $('key-news')?.value?.trim();
-      const llmKey   = $('key-llm')?.value?.trim();
-      const gcsKey   = $('key-gcs')?.value?.trim();
-      const gcsCX    = $('key-gcs-cx')?.value?.trim();
-      API.setKeys({ fmp: fmpKey, fred: fredKey, news: newsKey, llm: llmKey, gcs: gcsKey, gcsCX });
-      state.keysSet = true;
-      showKeysConfigured();
-    }
+    // Reset thought signature for new ticker
+    API.resetThoughtSignature();
 
     loadDashboard(ticker);
-  }
-
-  function showKeyError(msg) {
-    const el = $('key-error');
-    if (el) { el.textContent = msg; el.style.display = 'block'; }
-    setTimeout(() => { if (el) el.style.display = 'none'; }, 3000);
-  }
-
-  function showKeysConfigured() {
-    const keysBody = $('keys-body');
-    const configured = $('keys-configured');
-    if (keysBody) { keysBody.style.display = 'none'; keysBody.classList.add('collapsed'); }
-    if (configured) configured.style.display = 'flex';
-    // Also hide the toggle chevron
-    const toggle = $('keys-toggle');
-    if (toggle) toggle.style.opacity = '0.4';
-  }
-
-  function showKeyFields() {
-    const keysBody = $('keys-body');
-    const configured = $('keys-configured');
-    if (keysBody) { keysBody.style.display = 'flex'; keysBody.classList.remove('collapsed'); }
-    if (configured) configured.style.display = 'none';
-    const toggle = $('keys-toggle');
-    if (toggle) toggle.style.opacity = '1';
-    state.keysSet = false;
   }
 
   // ---- Dashboard ----
@@ -179,20 +147,14 @@ const App = (() => {
     if (hero) hero.style.display = 'none';
     if (dashMain) dashMain.style.display = 'flex';
 
-    // Update header
+    // Update header with skeleton
     updateHeaderSkeleton(ticker);
-
-    // Load header data
-    loadHeaderData(ticker);
 
     // Set hash
     Utils.setHashRoute(ticker, state.tab);
 
-    // Activate first tab
+    // Activate first tab — overview tab render will populate header data too
     switchTab('overview', true);
-
-    // Start price refresh
-    startPriceRefresh(ticker);
 
     // Update watchlist UI
     renderWatchlist();
@@ -208,65 +170,23 @@ const App = (() => {
     if (priceEl) priceEl.textContent = '—';
   }
 
-  async function loadHeaderData(ticker) {
-    try {
-      const [profile, quote] = await Promise.allSettled([
-        API.getProfile(ticker),
-        API.getQuote(ticker)
-      ]);
+  // Called by overview tab after it gets data, or on its own
+  function updateHeaderFromOverview(q) {
+    if (!q) return;
+    state.headerCache[q.ticker || state.ticker] = q;
 
-      const p = profile.value || {};
-      const q = quote.value   || {};
+    const nameEl   = $('header-name');
+    const priceEl  = $('header-price');
+    const changeEl = $('header-change');
 
-      const nameEl   = $('header-name');
-      const priceEl  = $('header-price');
-      const changeEl = $('header-change');
+    if (nameEl) nameEl.textContent = q.name || state.ticker;
+    if (priceEl) priceEl.textContent = q.price ? Utils.fmtPrice(q.price) : '—';
 
-      if (nameEl) nameEl.textContent = p.companyName || p.name || ticker;
-      if (priceEl) priceEl.textContent = Utils.fmtPrice(q.price || p.price);
-
-      const change    = q.change    || p.changes || 0;
-      const changePct = q.changesPercentage || (p.changesPercentage) || 0;
-      const sign = change >= 0 ? '+' : '';
-
-      if (changeEl) {
-        changeEl.className = `header-change ${change >= 0 ? 'positive' : 'negative'}`;
-        changeEl.textContent = `${sign}${change.toFixed(2)} (${sign}${changePct.toFixed(2)}%)`;
-      }
-
-      // Today's sparkline: use intraday or just 5-day
-      try {
-        const to   = new Date().toISOString().slice(0, 10);
-        const from = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-        const hist = await API.getPriceHistory(ticker, from, to);
-        const prices = hist.map(d => d.close || d.adjClose).filter(Boolean);
-        if (prices.length > 1) Charts.renderSparkline('header-sparkline', prices);
-      } catch {}
-
-    } catch {}
-  }
-
-  // ---- Price Auto-Refresh ----
-  function startPriceRefresh(ticker) {
-    if (state.priceInterval) clearInterval(state.priceInterval);
-    state.priceInterval = setInterval(async () => {
-      if (!Utils.isMarketHours()) return;
-      try {
-        const quote = await API.getQuote(ticker);
-        if (!quote) return;
-        const priceEl = $('header-price');
-        const oldPrice = parseFloat(priceEl?.textContent.replace(/[$,]/g, '')) || 0;
-        const newPrice = quote.price || 0;
-
-        if (priceEl && newPrice) {
-          priceEl.textContent = Utils.fmtPrice(newPrice);
-          priceEl.classList.remove('flash-up', 'flash-down');
-          void priceEl.offsetWidth; // reflow
-          priceEl.classList.add(newPrice > oldPrice ? 'flash-up' : 'flash-down');
-          setTimeout(() => priceEl.classList.remove('flash-up', 'flash-down'), 800);
-        }
-      } catch {}
-    }, 60000);
+    if (changeEl && q.priceChange != null) {
+      const isPositive = q.priceChange >= 0;
+      changeEl.className = `header-change ${isPositive ? 'positive' : 'negative'}`;
+      changeEl.textContent = `${isPositive ? '+' : ''}${q.priceChange.toFixed(2)}%`;
+    }
   }
 
   // ---- Tab Routing ----
@@ -276,6 +196,7 @@ const App = (() => {
       if (route.ticker && route.ticker !== state.ticker) {
         const tickerInput = $('ticker-input');
         if (tickerInput) tickerInput.value = route.ticker;
+        API.resetThoughtSignature();
         loadDashboard(route.ticker);
       } else if (route.tab && route.tab !== state.tab) {
         switchTab(route.tab);
@@ -338,6 +259,7 @@ const App = (() => {
   function loadTicker(ticker) {
     const tickerInput = $('ticker-input');
     if (tickerInput) tickerInput.value = ticker;
+    API.resetThoughtSignature();
     loadDashboard(ticker);
   }
 
@@ -383,7 +305,7 @@ const App = (() => {
     }
   }
 
-  return { init, loadTicker, removeFromWatchlist, exportTabPDF, copyKPISummary };
+  return { init, loadTicker, removeFromWatchlist, exportTabPDF, copyKPISummary, updateHeaderFromOverview };
 })();
 
 // Boot

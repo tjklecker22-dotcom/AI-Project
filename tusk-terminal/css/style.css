@@ -1734,3 +1734,13 @@ table { border-collapse: collapse; width: 100%; }
   z-index: 50;
 }
 [data-tooltip]:hover::after { opacity: 1; }
+
+/* ---- API Status Badge ---- */
+.api-status.connected {
+  background: rgba(74, 222, 128, 0.15);
+  color: #4ade80;
+}
+.api-status.offline {
+  background: rgba(248, 113, 113, 0.15);
+  color: #f87171;
+}

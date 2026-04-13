@@ -153,6 +153,11 @@ const OverviewTab = (() => {
         const analysis = resp.analysis || {};
         const grounding = resp.grounding || {};
 
+        // Update header bar with overview data
+        if (typeof App !== 'undefined' && App.updateHeaderFromOverview) {
+          App.updateHeaderFromOverview(q);
+        }
+
         // KPI Cards
         const kpiEl = document.getElementById('kpi-grid');
         if (kpiEl) {
@@ -342,8 +347,17 @@ const OverviewTab = (() => {
         if (epsEl) {
           const eps = q.epsSurprises || [];
           if (eps.length && typeof Charts !== 'undefined' && Charts.renderEarningsSurprise) {
+            // Map API format {period,actual,estimate,surprise} → chart format
+            const epsMapped = eps.map(e => ({
+              date: e.period,
+              fiscalDateEnding: e.period,
+              estimatedEarning: e.estimate,
+              estimatedEPS: e.estimate,
+              actualEarningResult: e.actual,
+              actualEPS: e.actual,
+            }));
             epsEl.innerHTML = `<div style="position:relative;height:200px"><canvas id="earnings-canvas"></canvas></div>`;
-            Charts.renderEarningsSurprise('earnings-canvas', eps);
+            Charts.renderEarningsSurprise('earnings-canvas', epsMapped);
           } else {
             epsEl.innerHTML = '<div class="faint" style="padding:1rem;font-size:var(--text-xs)">No earnings data available</div>';
           }
@@ -364,7 +378,16 @@ const OverviewTab = (() => {
           chartEl.style.minHeight = '380px';
           await new Promise(r => setTimeout(r, 50));
           if (typeof Charts !== 'undefined' && Charts.renderCandlestick) {
-            Charts.renderCandlestick('candlestick-container', chartData.candles, []);
+            // Transform API candle format {x,o,h,l,c,v} → {date,open,high,low,close,volume}
+            const mapped = chartData.candles.map(c => ({
+              date: c.x, Date: c.x,
+              open: c.o, Open: c.o,
+              high: c.h, High: c.h,
+              low: c.l,  Low: c.l,
+              close: c.c, Close: c.c,
+              volume: c.v, Volume: c.v
+            }));
+            Charts.renderCandlestick('candlestick-container', mapped, []);
           }
         } else {
           chartEl.innerHTML = '<div class="faint" style="padding:2rem;text-align:center;font-size:var(--text-xs)">No price history data</div>';

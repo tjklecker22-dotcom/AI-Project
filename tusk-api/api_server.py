@@ -357,16 +357,40 @@ QUANTITATIVE DATA FROM YFINANCE:
 
 Provide a comprehensive overview identifying the industry, products, segments, customer types, and relevant metrics. Use Google Search to find recent developments, analyst consensus, and current news."""
 
-        analysis, grounding = gemini_structured_query(prompt, OverviewAnalysis)
+        # Try Gemini but gracefully degrade if quota exceeded
+        analysis_dict = {}
+        grounding = {"sources": [], "search_queries": []}
+        gemini_error = None
+        try:
+            analysis, grounding = gemini_structured_query(prompt, OverviewAnalysis)
+            analysis_dict = analysis.model_dump()
+        except Exception as gemini_exc:
+            gemini_error = str(gemini_exc)
+            print(f"Gemini failed for overview (returning quant data only): {gemini_error}")
+            analysis_dict = {
+                "sector": quantitative.get("sector", ""),
+                "sub_industry": quantitative.get("industry", ""),
+                "products": [],
+                "segments": [],
+                "customer_segments": [],
+                "key_metrics": [],
+                "business_model": "AI analysis unavailable (Gemini quota exceeded)" if "429" in gemini_error else "AI analysis unavailable",
+                "competitive_position": "",
+                "recent_developments": [],
+                "analyst_consensus": "",
+            }
 
-        return jsonify({
+        result = {
             "quantitative": quantitative,
-            "analysis": analysis.model_dump(),
+            "analysis": analysis_dict,
             "grounding": grounding,
             "thought_signature_update": {
-                "overview": analysis.model_dump()
+                "overview": analysis_dict
             }
-        })
+        }
+        if gemini_error:
+            result["gemini_error"] = gemini_error
+        return jsonify(result)
     except Exception as e:
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
@@ -437,7 +461,17 @@ PRIOR CONTEXT (thought signature from overview tab):
 
 Using the industry, products, and segments identified in the prior context, find 5-8 real public company competitors based on segment overlap — not just SIC code similarity. For each competitor, explain WHY they compete with {ticker} in specific product or customer segments. Also identify the most relevant industry-specific comparison metrics, the market structure, and key competitive dynamics. Use Google Search to find current market share data and competitive intelligence."""
 
-        analysis, grounding = gemini_structured_query(prompt, CompetitionAnalysis)
+        gemini_error = None
+        try:
+            analysis, grounding = gemini_structured_query(prompt, CompetitionAnalysis)
+        except Exception as gemini_exc:
+            gemini_error = str(gemini_exc)
+            print(f"Gemini failed for competition: {gemini_error}")
+            analysis = CompetitionAnalysis(
+                competitors=[], comparison_metrics=[], market_structure="AI analysis unavailable",
+                market_share_data=None, competitive_dynamics="Gemini quota exceeded. Quantitative data still available."
+            )
+            grounding = {"sources": [], "search_queries": []}
 
         # Fetch yfinance data for each competitor identified by Gemini
         peer_data = []
@@ -546,7 +580,15 @@ Competition: {json.dumps(competition_context)}
 
 Using the industry identity, products, segments, and competitive landscape from the prior analysis, evaluate all 5 Porter's forces with industry-specific evidence. For each force, provide a rating (high/medium/low) and cite specific evidence from Google Search. Be concrete — for example, if analyzing a coffee company, reference C.A.F.E. program for supplier power; if semiconductors, reference TSMC concentration. Also identify key supplier dependencies, switching cost assessment, and overall industry attractiveness."""
 
-        analysis, grounding = gemini_structured_query(prompt, PortersAnalysis)
+        try:
+            analysis, grounding = gemini_structured_query(prompt, PortersAnalysis)
+        except Exception as gemini_exc:
+            print(f"Gemini failed for porters: {gemini_exc}")
+            analysis = PortersAnalysis(
+                porter_forces=[], supplier_dependencies=[], switching_costs="AI analysis unavailable",
+                overall_industry_attractiveness="Gemini quota exceeded."
+            )
+            grounding = {"sources": [], "search_queries": []}
 
         return jsonify({
             "quantitative": {
@@ -599,7 +641,15 @@ Using the accumulated context about this company's industry, products, segments,
 
 Use Google Search to find current data, research reports, and industry-specific forecasts."""
 
-        analysis, grounding = gemini_structured_query(prompt, MacroAnalysis)
+        try:
+            analysis, grounding = gemini_structured_query(prompt, MacroAnalysis)
+        except Exception as gemini_exc:
+            print(f"Gemini failed for macro: {gemini_exc}")
+            analysis = MacroAnalysis(
+                cyclical_drivers=[], secular_trends=[], research_sources=[],
+                growth_estimates=[], regulatory_environment="AI analysis unavailable (Gemini quota exceeded)."
+            )
+            grounding = {"sources": [], "search_queries": []}
 
         return jsonify({
             "quantitative": {
@@ -737,7 +787,16 @@ Using the full accumulated context about this company's industry, competitive po
 4. Evaluate management quality against industry peers
 5. Use Google Search to find recent executive changes or notable appointments"""
 
-        analysis, grounding = gemini_structured_query(prompt, ManagementAnalysis)
+        try:
+            analysis, grounding = gemini_structured_query(prompt, ManagementAnalysis)
+        except Exception as gemini_exc:
+            print(f"Gemini failed for management: {gemini_exc}")
+            analysis = ManagementAnalysis(
+                capital_allocation="AI analysis unavailable", governance_flags=[],
+                insider_signal="AI analysis unavailable", mgmt_quality="Gemini quota exceeded.",
+                key_exec_changes=[]
+            )
+            grounding = {"sources": [], "search_queries": []}
 
         return jsonify({
             "quantitative": quantitative,
