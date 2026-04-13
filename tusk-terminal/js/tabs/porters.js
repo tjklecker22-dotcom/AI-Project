@@ -1,6 +1,6 @@
 /* ============================================================
    TUSK TERMINAL — tabs/porters.js
-   Tab 4: Porter's Five Forces
+   Tab 4: Porter's Five Forces — Gemini structured + grounding
    ============================================================ */
 
 'use strict';
@@ -9,87 +9,26 @@ const PortersTab = (() => {
 
   let _ticker = '';
 
-  const FORCES = [
-    { key: 'newEntrants',   label: "Threat of New Entrants",      icon: '⚡' },
-    { key: 'supplierPower', label: "Bargaining Power of Suppliers", icon: '🔗' },
-    { key: 'buyerPower',    label: "Bargaining Power of Buyers",    icon: '🛒' },
-    { key: 'substitutes',   label: "Threat of Substitutes",         icon: '🔄' },
-    { key: 'rivalry',       label: "Competitive Rivalry",           icon: '⚔️' }
-  ];
+  const FORCE_LABELS = {
+    'Competitive Rivalry':           { icon: '⚔️', key: 'rivalry' },
+    'Bargaining Power of Suppliers': { icon: '🔗', key: 'supplierPower' },
+    'Bargaining Power of Buyers':    { icon: '🛒', key: 'buyerPower' },
+    'Threat of Substitutes':         { icon: '🔄', key: 'substitutes' },
+    'Threat of New Entrants':        { icon: '⚡', key: 'newEntrants' },
+  };
 
-  // ---- Rules-based scoring (no LLM) ----
-  function rulesBasedScores(profile, hhi, peerCount, grossMargin, debtEquity) {
-    // Each scored 1-3 (Low/Medium/High threat)
-    const sector = (profile?.sector || '').toLowerCase();
-    const industry = (profile?.industry || '').toLowerCase();
-
-    const isCapex = ['materials', 'utilities', 'energy', 'chemical', 'industrial', 'semiconductor'].some(s =>
-      sector.includes(s) || industry.includes(s)
-    );
-    const isRegulated = ['bank', 'insurance', 'pharma', 'biotech', 'healthcare', 'utility'].some(s =>
-      sector.includes(s) || industry.includes(s)
-    );
-    const isSoftware = ['software', 'tech', 'internet', 'saas'].some(s =>
-      sector.includes(s) || industry.includes(s)
-    );
-
-    return {
-      newEntrants:   isCapex || isRegulated ? 1 : isSoftware ? 3 : 2,
-      supplierPower: grossMargin < 0.20 ? 3 : grossMargin < 0.40 ? 2 : 1,
-      buyerPower:    isSoftware ? 2 : isCapex ? 1 : 2,
-      substitutes:   isSoftware ? 3 : isCapex ? 1 : 2,
-      rivalry:       hhi > 2500 ? 1 : hhi > 1500 ? 2 : 3
-    };
+  function ratingToScore(rating) {
+    const r = (rating || '').toLowerCase();
+    if (r === 'high') return 3;
+    if (r === 'medium') return 2;
+    return 1;
   }
 
-  function scoreLabel(score) {
-    return score <= 1 ? 'Low' : score <= 2 ? 'Medium' : 'High';
-  }
-
-  // ---- Static qualitative summaries (rules-based) ----
-  function rulesBasedSummaries(ticker, profile, scores) {
-    const company = profile?.companyName || ticker;
-    const sector  = profile?.sector || 'this sector';
-    const industry = profile?.industry || 'this industry';
-
-    return {
-      newEntrants: `${company} operates in ${industry}, a segment characterized by ${scores.newEntrants === 1 ? 'high capital intensity, regulatory barriers, or established brand loyalty that significantly limits new entrant viability. Incumbent advantages in scale, technology, and customer relationships create durable moats.' : scores.newEntrants === 2 ? 'moderate entry barriers. While capital requirements and regulatory complexity provide some protection, disruption risk from well-funded startups or adjacent-market players is non-trivial.' : 'low entry barriers. The software-based or asset-light nature of operations enables rapid competitive entry. Network effects and switching costs are the primary moat mechanisms.'}`,
-
-      supplierPower: `Supplier dynamics for ${company} appear ${scores.supplierPower === 1 ? 'favorable. Gross margins above 40% suggest the company maintains pricing power over its input costs, indicating either commodity-based inputs with multiple suppliers or strong long-term contracts that insulate against cost inflation.' : scores.supplierPower === 2 ? 'balanced. Moderate gross margins indicate some exposure to input cost volatility. The company likely has some ability to pass through cost increases but is not immune to supplier concentration risk.' : 'challenging. Thin gross margins suggest significant supplier leverage, potentially indicating dependence on specialized inputs, commodity price exposure, or limited ability to diversify supply relationships.'}`,
-
-      buyerPower: `Buyer concentration and switching costs ${scores.buyerPower === 1 ? 'appear limited in this analysis. Capital-intensive industries often sell to industrial buyers under long-term contracts, reducing churn risk and providing revenue visibility. High switching costs reinforce customer retention.' : scores.buyerPower === 2 ? 'present moderate risk. Buyers have access to alternatives and may exert pricing pressure, particularly in a cost-cutting environment. Differentiated product offerings are the key defense.' : 'create meaningful risk. Enterprise software or consumer-facing businesses can face significant buyer bargaining power, particularly when switching costs are low or when buyers consolidate.'}`,
-
-      substitutes: `The threat of substitute products or services is ${scores.substitutes === 1 ? 'low given the specialized nature of what ' + company + ' produces. Physical infrastructure, regulatory approvals, or application-specific performance requirements make direct substitution difficult on a short-to-medium term horizon.' : scores.substitutes === 2 ? 'moderate. While direct substitutes are limited today, technology disruption or changing customer preferences could enable alternative solutions over a 3-5 year horizon. Management\'s R&D trajectory is key.' : 'elevated. Rapid innovation cycles in this segment mean that today\'s product can be replaced by a better-performing or lower-cost alternative. Continuous R&D investment is essential to maintain relevance.'}`,
-
-      rivalry: `Competitive intensity in ${company}'s market appears ${scores.rivalry === 1 ? 'low. Market concentration (HHI) suggests oligopolistic dynamics with limited price-based competition. Rational industry pricing, high switching costs, or differentiated product positions enable participants to earn above-average returns.' : scores.rivalry === 2 ? 'moderate. The industry contains enough competitors to create pricing pressure in commoditized product lines, but differentiated segments may allow for superior margins. Geographic or application-specific specialization can reduce head-to-head competition.' : 'high. A fragmented competitive landscape with many participants creates significant pricing pressure. Share gains typically come at the expense of margins. Operational efficiency and product differentiation are critical survival factors.'}`
-    };
-  }
-
-  // ---- LLM-powered analysis ----
-  async function llmAnalysis(ticker, profile, description) {
-    const prompt = `Analyze Porter's Five Forces for ${profile?.companyName || ticker} (${ticker}).
-
-Company: ${profile?.companyName}
-Sector: ${profile?.sector}
-Industry: ${profile?.industry}
-Description: ${description?.slice(0, 800) || 'Not available'}
-
-For each of the 5 forces, provide:
-1. A rating: LOW, MEDIUM, or HIGH threat
-2. A 3-5 sentence company-specific qualitative summary
-
-Format your response as JSON:
-{
-  "newEntrants":   { "rating": "LOW|MEDIUM|HIGH", "summary": "..." },
-  "supplierPower": { "rating": "LOW|MEDIUM|HIGH", "summary": "..." },
-  "buyerPower":    { "rating": "LOW|MEDIUM|HIGH", "summary": "..." },
-  "substitutes":   { "rating": "LOW|MEDIUM|HIGH", "summary": "..." },
-  "rivalry":       { "rating": "LOW|MEDIUM|HIGH", "summary": "..." }
-}`;
-
-    const result = await API.llmAnalyze(prompt, 'You are an expert equity analyst. Return only valid JSON, no markdown.');
-    const cleaned = result.replace(/```json\n?|```\n?/g, '').trim();
-    return JSON.parse(cleaned);
+  function ratingBadge(rating) {
+    const r = (rating || '').toLowerCase();
+    const cls = r === 'high' ? 'negative' : r === 'medium' ? 'warning' : 'positive';
+    const label = r.charAt(0).toUpperCase() + r.slice(1);
+    return `<span class="force-rating ${cls}" style="font-size:var(--text-xs);padding:2px 8px;border-radius:var(--radius-full);font-weight:600">${label}</span>`;
   }
 
   // ---- Render ----
@@ -104,11 +43,10 @@ Format your response as JSON:
         <h2 style="font-size:var(--text-sm);font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--color-text-muted)">
           Porter's <span style="color:var(--color-primary)">Five Forces</span>
         </h2>
-        <span id="llm-indicator" class="faint" style="font-size:var(--text-xs)"></span>
+        <span id="llm-indicator" class="faint" style="font-size:var(--text-xs)">Loading AI analysis…</span>
       </div>
 
       <div class="porter-layout">
-
         <!-- Radar Chart -->
         <div class="porter-radar-wrap">
           <div class="section-title" style="margin-bottom:var(--space-3)">Threat <span class="section-title-accent">Radar</span></div>
@@ -124,93 +62,136 @@ Format your response as JSON:
 
         <!-- Force Cards -->
         <div class="porter-cards" id="porter-force-cards">
-          ${FORCES.map(f => `
-            <div class="force-card" id="force-${f.key}">
-              <div class="force-card-header">
-                <span class="force-name">${f.icon} ${f.label}</span>
-                <div class="skeleton" style="height:20px;width:60px;border-radius:var(--radius-full)"></div>
-              </div>
-              <div class="skeleton skeleton-text"></div>
-              <div class="skeleton skeleton-text short"></div>
+          ${Array(5).fill(0).map(() => `
+            <div class="force-card">
+              <div class="skeleton" style="height:120px;border-radius:var(--radius-md)"></div>
             </div>`).join('')}
         </div>
-
       </div>
+
+      <!-- Supplementary Analysis -->
+      <div class="section-card" style="margin-top:var(--space-5)">
+        <div class="section-card-header">
+          <div class="section-title">Industry <span class="section-title-accent">Assessment</span></div>
+        </div>
+        <div id="porters-supplementary">${Utils.skeletonText(3)}</div>
+      </div>
+
+      <!-- Grounding Sources -->
+      <div id="porters-grounding" style="margin-bottom:var(--space-8)"></div>
     `;
 
-    // Load data
     try {
-      const [profileData, metricsData] = await Promise.allSettled([
-        API.getProfile(ticker),
-        API.getKeyMetrics(ticker)
-      ]);
+      const resp = await API.fetchPorters(ticker);
+      const analysis = resp.analysis || {};
+      const grounding = resp.grounding || {};
 
-      const profile     = profileData.value || {};
-      const metrics     = (metricsData.value || [])[0] || {};
-      const grossMargin = metrics.grossProfitMargin || 0;
-      const debtEquity  = metrics.debtToEquity || 1;
+      const indicator = document.getElementById('llm-indicator');
+      if (indicator) indicator.innerHTML = '<span class="ai-badge">AI-grounded</span>';
 
-      // HHI proxy: use peer market caps
-      let hhi = 1800; // default moderate
-      let peerCount = 5;
-      try {
-        const peers = await API.getStockPeers(ticker);
-        peerCount = peers.length;
-        const allTickers = [ticker, ...peers.slice(0, 5)];
-        const profiles = await Promise.allSettled(allTickers.map(t => API.getProfile(t)));
-        const mktCaps  = profiles.map(p => p.value?.mktCap || p.value?.marketCap || 0).filter(v => v > 0);
-        if (mktCaps.length > 1) hhi = Utils.calcHHI(mktCaps);
-      } catch {}
+      // Build scores for radar chart
+      const forces = analysis.porter_forces || [];
+      const scores = {
+        newEntrants: 2,
+        supplierPower: 2,
+        buyerPower: 2,
+        substitutes: 2,
+        rivalry: 2,
+      };
 
-      let scores, summaries;
-      let isLLM = false;
-
-      if (API.hasLLM()) {
-        try {
-          document.getElementById('llm-indicator').textContent = 'Generating AI analysis…';
-          const llmResult = await llmAnalysis(ticker, profile, profile.description);
-          scores = {};
-          summaries = {};
-          FORCES.forEach(f => {
-            const r = llmResult[f.key] || {};
-            scores[f.key]    = r.rating === 'HIGH' ? 3 : r.rating === 'MEDIUM' ? 2 : 1;
-            summaries[f.key] = r.summary || '';
-          });
-          isLLM = true;
-          document.getElementById('llm-indicator').innerHTML = '<span class="ai-badge">✦ AI-generated</span>';
-        } catch {
-          // Fallback to rules-based
-          scores    = rulesBasedScores(profile, hhi, peerCount, grossMargin, debtEquity);
-          summaries = rulesBasedSummaries(ticker, profile, scores);
-          document.getElementById('llm-indicator').textContent = 'Rules-based (LLM call failed)';
+      forces.forEach(f => {
+        const name = f.force || '';
+        // Match force name to key
+        const match = Object.entries(FORCE_LABELS).find(([label]) =>
+          name.toLowerCase().includes(label.toLowerCase().split(' ')[0]) ||
+          label.toLowerCase().includes(name.toLowerCase().split(' ')[0])
+        );
+        if (match) {
+          scores[match[1].key] = ratingToScore(f.rating);
         }
-      } else {
-        scores    = rulesBasedScores(profile, hhi, peerCount, grossMargin, debtEquity);
-        summaries = rulesBasedSummaries(ticker, profile, scores);
-        document.getElementById('llm-indicator').innerHTML = '<span class="faint">Rules-based · Add LLM key for AI analysis</span>';
-      }
+      });
 
       // Render radar
-      Charts.renderPorterRadar('porter-radar', scores);
+      if (typeof Charts !== 'undefined' && Charts.renderPorterRadar) {
+        Charts.renderPorterRadar('porter-radar', scores);
+      }
 
       // Render force cards
-      FORCES.forEach(f => {
-        const card = document.getElementById(`force-${f.key}`);
-        if (!card) return;
-        const score = scores[f.key] || 2;
-        card.innerHTML = `
-          <div class="force-card-header">
-            <span class="force-name">${f.icon} ${f.label}</span>
-            ${Utils.forceRatingHTML(score)}
+      const cardsEl = document.getElementById('porter-force-cards');
+      if (cardsEl) {
+        cardsEl.innerHTML = forces.map(f => {
+          const name = f.force || 'Unknown Force';
+          const matchEntry = Object.entries(FORCE_LABELS).find(([label]) =>
+            name.toLowerCase().includes(label.toLowerCase().split(' ')[0]) ||
+            label.toLowerCase().includes(name.toLowerCase().split(' ')[0])
+          );
+          const icon = matchEntry ? matchEntry[1].icon : '●';
+
+          return `
+            <div class="force-card">
+              <div class="force-card-header">
+                <span class="force-name">${icon} ${name}</span>
+                ${ratingBadge(f.rating)}
+              </div>
+              <p class="force-summary">${f.rationale || ''}</p>
+              ${f.sources && f.sources.length ? `
+                <div style="font-size:10px;color:var(--color-text-faint);margin-top:var(--space-2)">
+                  Sources: ${f.sources.join(', ')}
+                </div>` : ''}
+              <div class="ai-badge" style="align-self:flex-start;margin-top:var(--space-2)">AI-grounded</div>
+            </div>`;
+        }).join('');
+      }
+
+      // Supplementary analysis
+      const suppEl = document.getElementById('porters-supplementary');
+      if (suppEl) {
+        suppEl.innerHTML = `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)">
+            <div>
+              <div class="kpi-label">Supplier Dependencies</div>
+              <ul style="font-size:var(--text-xs);color:var(--color-text-muted);padding-left:var(--space-4);line-height:1.8">
+                ${(analysis.supplier_dependencies || []).map(d => `<li>${d}</li>`).join('')}
+              </ul>
+            </div>
+            <div>
+              <div class="kpi-label">Switching Costs</div>
+              <p style="font-size:var(--text-xs);color:var(--color-text-muted);line-height:1.6">${analysis.switching_costs || '—'}</p>
+            </div>
           </div>
-          <p class="force-summary">${summaries[f.key] || ''}</p>
-          ${isLLM ? '<div class="ai-badge" style="align-self:flex-start">✦ AI-generated</div>' : ''}`;
-      });
+          <div style="margin-top:var(--space-3)">
+            <div class="kpi-label">Overall Industry Attractiveness</div>
+            <p style="font-size:var(--text-xs);color:var(--color-text-muted);line-height:1.6">${analysis.overall_industry_attractiveness || '—'}</p>
+          </div>`;
+      }
+
+      // Grounding
+      const groundEl = document.getElementById('porters-grounding');
+      if (groundEl) {
+        groundEl.innerHTML = renderGrounding(grounding);
+      }
 
     } catch (err) {
       const cards = document.getElementById('porter-force-cards');
-      if (cards) cards.innerHTML = Utils.errorHTML('Failed to load Porter\'s analysis', () => render(ticker));
+      if (cards) cards.innerHTML = Utils.errorHTML("Failed to load Porter's analysis: " + err.message, () => render(ticker));
     }
+  }
+
+  function renderGrounding(grounding) {
+    if (!grounding || !grounding.sources || !grounding.sources.length) return '';
+    return `
+      <div class="section-card" style="margin-top:var(--space-3)">
+        <details>
+          <summary style="font-size:var(--text-xs);color:var(--color-primary);cursor:pointer;padding:var(--space-2)">
+            Grounding Sources (${grounding.sources.length})
+          </summary>
+          <div style="padding:var(--space-2);font-size:var(--text-xs)">
+            ${grounding.sources.map(s => `
+              <div style="padding:2px 0"><a href="${s.uri}" target="_blank" rel="noopener" style="color:var(--color-text-muted)">${s.title || s.uri}</a></div>
+            `).join('')}
+          </div>
+        </details>
+      </div>`;
   }
 
   return { render };
