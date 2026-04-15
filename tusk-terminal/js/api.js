@@ -9,8 +9,9 @@
 
 const API = (() => {
 
+  const RAILWAY_URL = 'https://tusk-api-production.up.railway.app';
   const _PORT_TOKEN = '__PORT_5001__';
-  const API_BASE = _PORT_TOKEN.startsWith('__') ? 'http://localhost:5001' : _PORT_TOKEN;
+  const API_BASE = _PORT_TOKEN.startsWith('__') ? RAILWAY_URL : _PORT_TOKEN;
 
   // ---- Thought signature accumulator ----
   let _thoughtSignature = {};
