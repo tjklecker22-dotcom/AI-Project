@@ -1091,12 +1091,14 @@ table { border-collapse: collapse; width: 100%; }
   white-space: nowrap;
 }
 
-.data-table td.text-col {
+.data-table .text-col {
   font-family: var(--font-body);
+  display: inline-block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 180px;
+  max-width: 160px;
+  vertical-align: middle;
 }
 
 /* ============================================================

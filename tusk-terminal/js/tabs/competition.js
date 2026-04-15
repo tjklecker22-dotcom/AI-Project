@@ -120,7 +120,7 @@ const CompetitionTab = (() => {
           const cols = [
             { label: 'Ticker',      fmt: r => `<strong>${r.ticker}</strong>` },
             { label: 'Name',        fmt: r => `<span class="text-col">${r.name || '—'}</span>` },
-            { label: 'Why Peer',    fmt: r => `<span class="text-col" style="font-size:10px;max-width:200px;display:inline-block">${r.overlap_reason || (r.ticker === ticker ? 'Subject' : '—')}</span>` },
+            { label: 'Why Peer',    fmt: r => `<span class="text-col">${r.overlap_reason || (r.ticker === ticker ? 'Subject' : '—')}</span>` },
             { label: 'Market Cap',  fmt: r => `<span class="num">${r.mktCap || '—'}</span>` },
             { label: 'P/E',         fmt: r => `<span class="num">${r.pe ? r.pe.toFixed(1) + 'x' : '—'}</span>` },
             { label: 'Fwd P/E',     fmt: r => `<span class="num">${r.fwdPe ? r.fwdPe.toFixed(1) + 'x' : '—'}</span>` },
