@@ -164,19 +164,22 @@ def extract_grounding_metadata(response):
     except Exception:
         return {"sources": [], "search_queries": []}
 
-def gemini_structured_query(prompt, schema_class):
-    """Call Gemini with structured output + Google Search grounding."""
+def gemini_structured_query(prompt, schema_class, use_grounding=True):
+    """Call Gemini with structured output. Google Search grounding is optional."""
+    config = {
+        "response_mime_type": "application/json",
+        "response_json_schema": schema_class.model_json_schema(),
+    }
+    if use_grounding:
+        config["tools"] = [{"google_search": {}}]
+
     response = get_gemini_client().models.generate_content(
         model=GEMINI_MODEL,
         contents=prompt,
-        config={
-            "tools": [{"google_search": {}}],
-            "response_mime_type": "application/json",
-            "response_json_schema": schema_class.model_json_schema(),
-        },
+        config=config,
     )
     analysis = schema_class.model_validate_json(response.text)
-    grounding = extract_grounding_metadata(response)
+    grounding = extract_grounding_metadata(response) if use_grounding else {"sources": [], "search_queries": []}
     return analysis, grounding
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -207,6 +210,7 @@ def overview():
         data = request.get_json()
         ticker = data.get("ticker", "").upper()
         thought_signature = data.get("thought_signature", {})
+        use_grounding = data.get("use_grounding", False)
 
         t = ticker_obj(ticker)
         info = t.info
@@ -362,7 +366,7 @@ Provide a comprehensive overview identifying the industry, products, segments, c
         grounding = {"sources": [], "search_queries": []}
         gemini_error = None
         try:
-            analysis, grounding = gemini_structured_query(prompt, OverviewAnalysis)
+            analysis, grounding = gemini_structured_query(prompt, OverviewAnalysis, use_grounding=use_grounding)
             analysis_dict = analysis.model_dump()
         except Exception as gemini_exc:
             gemini_error = str(gemini_exc)
@@ -434,6 +438,7 @@ def competition():
         data = request.get_json()
         ticker = data.get("ticker", "").upper()
         thought_signature = data.get("thought_signature", {})
+        use_grounding = data.get("use_grounding", False)
 
         t = ticker_obj(ticker)
         info = t.info
@@ -463,7 +468,7 @@ Using the industry, products, and segments identified in the prior context, find
 
         gemini_error = None
         try:
-            analysis, grounding = gemini_structured_query(prompt, CompetitionAnalysis)
+            analysis, grounding = gemini_structured_query(prompt, CompetitionAnalysis, use_grounding=use_grounding)
         except Exception as gemini_exc:
             gemini_error = str(gemini_exc)
             print(f"Gemini failed for competition: {gemini_error}")
@@ -558,6 +563,7 @@ def porters():
         data = request.get_json()
         ticker = data.get("ticker", "").upper()
         thought_signature = data.get("thought_signature", {})
+        use_grounding = data.get("use_grounding", False)
 
         t = ticker_obj(ticker)
         info = t.info
@@ -581,7 +587,7 @@ Competition: {json.dumps(competition_context)}
 Using the industry identity, products, segments, and competitive landscape from the prior analysis, evaluate all 5 Porter's forces with industry-specific evidence. For each force, provide a rating (high/medium/low) and cite specific evidence from Google Search. Be concrete — for example, if analyzing a coffee company, reference C.A.F.E. program for supplier power; if semiconductors, reference TSMC concentration. Also identify key supplier dependencies, switching cost assessment, and overall industry attractiveness."""
 
         try:
-            analysis, grounding = gemini_structured_query(prompt, PortersAnalysis)
+            analysis, grounding = gemini_structured_query(prompt, PortersAnalysis, use_grounding=use_grounding)
         except Exception as gemini_exc:
             print(f"Gemini failed for porters: {gemini_exc}")
             analysis = PortersAnalysis(
@@ -614,6 +620,7 @@ def macro():
         data = request.get_json()
         ticker = data.get("ticker", "").upper()
         thought_signature = data.get("thought_signature", {})
+        use_grounding = data.get("use_grounding", False)
 
         t = ticker_obj(ticker)
         info = t.info
@@ -642,7 +649,7 @@ Using the accumulated context about this company's industry, products, segments,
 Use Google Search to find current data, research reports, and industry-specific forecasts."""
 
         try:
-            analysis, grounding = gemini_structured_query(prompt, MacroAnalysis)
+            analysis, grounding = gemini_structured_query(prompt, MacroAnalysis, use_grounding=use_grounding)
         except Exception as gemini_exc:
             print(f"Gemini failed for macro: {gemini_exc}")
             analysis = MacroAnalysis(
@@ -674,6 +681,7 @@ def management():
         data = request.get_json()
         ticker = data.get("ticker", "").upper()
         thought_signature = data.get("thought_signature", {})
+        use_grounding = data.get("use_grounding", False)
 
         t = ticker_obj(ticker)
         info = t.info
@@ -788,7 +796,7 @@ Using the full accumulated context about this company's industry, competitive po
 5. Use Google Search to find recent executive changes or notable appointments"""
 
         try:
-            analysis, grounding = gemini_structured_query(prompt, ManagementAnalysis)
+            analysis, grounding = gemini_structured_query(prompt, ManagementAnalysis, use_grounding=use_grounding)
         except Exception as gemini_exc:
             print(f"Gemini failed for management: {gemini_exc}")
             analysis = ManagementAnalysis(

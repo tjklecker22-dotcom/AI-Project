@@ -15,6 +15,12 @@ const API = (() => {
   // ---- Thought signature accumulator ----
   let _thoughtSignature = {};
 
+  // ---- Grounding toggle (default OFF for free tier) ----
+  let _useGrounding = false;
+
+  function setUseGrounding(val) { _useGrounding = !!val; }
+  function getUseGrounding() { return _useGrounding; }
+
   function resetThoughtSignature() {
     _thoughtSignature = {};
   }
@@ -49,6 +55,7 @@ const API = (() => {
       body: JSON.stringify({
         ticker: ticker,
         thought_signature: _thoughtSignature,
+        use_grounding: _useGrounding,
         ...extraParams
       })
     });
@@ -131,6 +138,8 @@ const API = (() => {
   return {
     resetThoughtSignature,
     getThoughtSignature,
+    setUseGrounding,
+    getUseGrounding,
     getApiKey,
     setApiKey,
     hasApiKey,

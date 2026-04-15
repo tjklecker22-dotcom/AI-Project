@@ -12,7 +12,6 @@ const App = (() => {
   const state = {
     ticker:      '',
     tab:         'overview',
-    watchlist:   [],
     loadedTabs:  new Set(),
     priceInterval: null,
     headerCache: {}    // cache overview quantitative for header
@@ -34,7 +33,7 @@ const App = (() => {
     Charts.applyDefaults();
     bindSidebar();
     bindRouting();
-    renderWatchlist();
+    bindGroundingToggle();
     updateMarketStatus();
     setInterval(updateMarketStatus, 60000);
 
@@ -108,6 +107,23 @@ const App = (() => {
     });
   }
 
+  // ---- Grounding Toggle ----
+  function bindGroundingToggle() {
+    const toggle = $('grounding-toggle');
+    const label  = $('grounding-label');
+    if (!toggle) return;
+
+    // Default OFF
+    toggle.checked = false;
+    API.setUseGrounding(false);
+
+    toggle.addEventListener('change', () => {
+      const on = toggle.checked;
+      API.setUseGrounding(on);
+      if (label) label.textContent = on ? 'ON' : 'OFF';
+    });
+  }
+
   // ---- Dive In ----
   function handleDiveIn() {
     const tickerInput = $('ticker-input');
@@ -126,16 +142,10 @@ const App = (() => {
     loadDashboard(ticker);
   }
 
+
   // ---- Dashboard ----
   function loadDashboard(ticker) {
     if (!ticker) return;
-
-    // Add to watchlist
-    if (!state.watchlist.includes(ticker)) {
-      state.watchlist.unshift(ticker);
-      if (state.watchlist.length > 10) state.watchlist.pop();
-      renderWatchlist();
-    }
 
     state.ticker = ticker;
     state.loadedTabs = new Set();
@@ -155,9 +165,6 @@ const App = (() => {
 
     // Activate first tab — overview tab render will populate header data too
     switchTab('overview', true);
-
-    // Update watchlist UI
-    renderWatchlist();
   }
 
   function updateHeaderSkeleton(ticker) {
@@ -239,33 +246,11 @@ const App = (() => {
     if (state.ticker) Utils.setHashRoute(state.ticker, validTab);
   }
 
-  // ---- Watchlist ----
-  function renderWatchlist() {
-    const el = $('watchlist-items');
-    if (!el) return;
-
-    if (!state.watchlist.length) {
-      el.innerHTML = '<div class="faint" style="font-size:var(--text-xs);padding:var(--space-2)">Search a ticker to get started</div>';
-      return;
-    }
-
-    el.innerHTML = state.watchlist.map(t => `
-      <div class="watchlist-item ${t === state.ticker ? 'active' : ''}" onclick="App.loadTicker('${t}')">
-        <span>${t}</span>
-        <button class="watchlist-item-remove" onclick="event.stopPropagation();App.removeFromWatchlist('${t}')" title="Remove">×</button>
-      </div>`).join('');
-  }
-
   function loadTicker(ticker) {
     const tickerInput = $('ticker-input');
     if (tickerInput) tickerInput.value = ticker;
     API.resetThoughtSignature();
     loadDashboard(ticker);
-  }
-
-  function removeFromWatchlist(ticker) {
-    state.watchlist = state.watchlist.filter(t => t !== ticker);
-    renderWatchlist();
   }
 
   // ---- Market Status ----
@@ -305,7 +290,7 @@ const App = (() => {
     }
   }
 
-  return { init, loadTicker, removeFromWatchlist, exportTabPDF, copyKPISummary, updateHeaderFromOverview };
+  return { init, loadTicker, exportTabPDF, copyKPISummary, updateHeaderFromOverview };
 })();
 
 // Boot
