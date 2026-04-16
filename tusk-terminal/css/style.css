@@ -165,9 +165,8 @@ table { border-collapse: collapse; width: 100%; }
 }
 
 .sidebar-logo img {
-  width: 120px;
+  width: 160px;
   height: auto;
-  filter: brightness(0.9);
 }
 
 .sidebar-app-name {
