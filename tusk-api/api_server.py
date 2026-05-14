@@ -88,6 +88,52 @@ ANTI-HALLUCINATION RULES:
 or an explicit industry benchmark you can name
 """
 
+MAIN_ORCHESTRATOR_PROMPT = """\
+You are the main NCM research orchestrator. Coordinate the tab-specific sub-agent \
+assigned to this request, preserve the 6-tab flow, and ensure the output updates \
+the shared thought signature for downstream agents. Do not do work assigned to \
+later tabs unless it is necessary context for the current tab.
+"""
+
+TAB_AGENT_PROMPTS = {
+    "overview": """\
+You are the Overview sub-agent. Your job is company identity, industry archetype, \
+business model, products, customers, revenue drivers, company-specific risks, \
+the 7-point NCM screen, and recent developments. Optimize for concise context \
+that downstream agents can reuse.
+""",
+    "competition": """\
+You are the Competition sub-agent. Your job is competitor selection, overlap \
+reasoning, market structure, market share, pricing power, peer comparison, and \
+competitive advantage rating. Rely on Overview's industry archetype and avoid \
+management or macro conclusions except where directly relevant to competition.
+""",
+    "porters": """\
+You are the Porter's Five Forces sub-agent. Your job is industry structure, \
+supplier power, buyer power, substitutes, new entrants, rivalry, switching costs, \
+moat sources, moat trend, and the definitive moat grade. Use Overview and \
+Competition context without re-running their analysis.
+""",
+    "financials": """\
+You are the Financials sub-agent. Your job is margins, returns, capital intensity, \
+balance sheet, working capital, FCF quality, capital allocation, industry-specific \
+KPIs, financial risks, and financial health rating. Adapt metrics to the industry \
+archetype and do not use structurally wrong metrics.
+""",
+    "macro": """\
+You are the Macro sub-agent. Your job is industry-specific macro indicators, \
+secular trends, growth estimates, regulatory environment, cyclical classification, \
+valuation vs peers, bear case, and net macro thesis impact. Do not restate the \
+business model unless it changes the macro conclusion.
+""",
+    "management": """\
+You are the Management sub-agent. Your job is the NCM 8-dimension management \
+framework, executive changes, governance, compensation alignment, insider context, \
+and whether management protects or weakens the competitive position established \
+by the prior agents.
+""",
+}
+
 # ── Gemini Client ─────────────────────────────────────────────────────────────
 
 GEMINI_MODEL = "gemini-3-flash-preview"
@@ -316,12 +362,19 @@ def extract_grounding_metadata(response):
     except Exception:
         return {"sources": [], "search_queries": []}
 
-def gemini_structured_query(prompt, schema_class, use_grounding=True):
-    """Call Gemini with structured output + NCM system prompt."""
+def build_agent_system_instruction(agent_name=None):
+    agent_prompt = TAB_AGENT_PROMPTS.get(agent_name or "", "")
+    return "\n\n".join(
+        part for part in [SYSTEM_PROMPT, MAIN_ORCHESTRATOR_PROMPT, agent_prompt]
+        if part
+    )
+
+def gemini_structured_query(prompt, schema_class, use_grounding=True, agent_name=None):
+    """Call Gemini with structured output + NCM orchestrator and tab-specific sub-agent prompt."""
     config = {
         "response_mime_type": "application/json",
         "response_json_schema": schema_class.model_json_schema(),
-        "system_instruction": SYSTEM_PROMPT,
+        "system_instruction": build_agent_system_instruction(agent_name),
     }
     if use_grounding:
         config["tools"] = [{"google_search": {}}]
@@ -532,7 +585,7 @@ Do NOT repeat sector/industry — focus on what the numbers don't tell you."""
         grounding = {"sources": [], "search_queries": []}
         gemini_error = None
         try:
-            analysis, grounding = gemini_structured_query(prompt, OverviewAnalysis, use_grounding=use_grounding)
+            analysis, grounding = gemini_structured_query(prompt, OverviewAnalysis, use_grounding=use_grounding, agent_name="overview")
             analysis_dict = analysis.model_dump()
         except Exception as gemini_exc:
             gemini_error = str(gemini_exc)
@@ -633,7 +686,7 @@ Using the industry archetype, products, segments, and business model from overvi
 
         gemini_error = None
         try:
-            analysis, grounding = gemini_structured_query(prompt, CompetitionAnalysis, use_grounding=use_grounding)
+            analysis, grounding = gemini_structured_query(prompt, CompetitionAnalysis, use_grounding=use_grounding, agent_name="competition")
         except Exception as gemini_exc:
             gemini_error = str(gemini_exc)
             print(f"Gemini failed for competition: {gemini_error}")
@@ -766,7 +819,7 @@ Using the industry archetype, competitive landscape, and return on capital data 
 8. So What: connect forces to the investment case and return on capital profile."""
 
         try:
-            analysis, grounding = gemini_structured_query(prompt, PortersAnalysis, use_grounding=use_grounding)
+            analysis, grounding = gemini_structured_query(prompt, PortersAnalysis, use_grounding=use_grounding, agent_name="porters")
         except Exception as gemini_exc:
             print(f"Gemini failed for porters: {gemini_exc}")
             analysis = PortersAnalysis(
@@ -899,7 +952,7 @@ For financial services: use ROTCE (not ROIC), CET-1 (not Net Debt/EBITDA), NIM (
 
         gemini_error = None
         try:
-            analysis, grounding = gemini_structured_query(prompt, FinancialsAnalysis, use_grounding=use_grounding)
+            analysis, grounding = gemini_structured_query(prompt, FinancialsAnalysis, use_grounding=use_grounding, agent_name="financials")
         except Exception as gemini_exc:
             gemini_error = str(gemini_exc)
             print(f"Gemini failed for financials: {gemini_error}")
@@ -960,7 +1013,7 @@ PRIOR ANALYSIS (overview through financials):
 8. Net macro impact on investment thesis. Rate on NCM scale. Conclude with So What."""
 
         try:
-            analysis, grounding = gemini_structured_query(prompt, MacroAnalysis, use_grounding=use_grounding)
+            analysis, grounding = gemini_structured_query(prompt, MacroAnalysis, use_grounding=use_grounding, agent_name="macro")
         except Exception as gemini_exc:
             print(f"Gemini failed for macro: {gemini_exc}")
             analysis = MacroAnalysis(
@@ -1109,7 +1162,7 @@ Current price: {fmt_num(info.get('currentPrice') or info.get('regularMarketPrice
 52-week range: {fmt_num(info.get('fiftyTwoWeekLow'))} - {fmt_num(info.get('fiftyTwoWeekHigh'))}"""
 
         try:
-            analysis, grounding = gemini_structured_query(prompt, ManagementAnalysis, use_grounding=use_grounding)
+            analysis, grounding = gemini_structured_query(prompt, ManagementAnalysis, use_grounding=use_grounding, agent_name="management")
         except Exception as gemini_exc:
             print(f"Gemini failed for management: {gemini_exc}")
             empty_sub = ManagementSubRating(category="", rating="", evidence="AI analysis unavailable")
